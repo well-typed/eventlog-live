@@ -14,7 +14,7 @@ where
 import Control.Monad.IO.Class (MonadIO (..))
 import Data.DList (DList)
 import Data.DList qualified as D
-import Data.Machine (Process, ProcessT, mapping, (~>))
+import Data.Machine (ProcessT, mapping, (~>))
 import Data.Proxy (Proxy (..))
 import GHC.Eventlog.Live.Config (FullConfig (..))
 import GHC.Eventlog.Live.Logger (Logger)
@@ -22,7 +22,7 @@ import GHC.Eventlog.Live.Machine.Analysis.Heap (GcStats (..), MemReturn (..))
 import GHC.Eventlog.Live.Machine.Analysis.Heap qualified as M
 import GHC.Eventlog.Live.Machine.Core (Tick)
 import GHC.Eventlog.Live.Machine.Core qualified as M
-import GHC.Eventlog.Live.Machine.WithMetaData (WithMetaData (..))
+import GHC.Eventlog.Live.Machine.WithMetaData
 import GHC.Eventlog.Live.Processor.Core.Metrics
 import GHC.Eventlog.Live.Types.Metrics (SomeMetrics (..))
 import GHC.RTS.Events (Event (..), HeapProfBreakdown (..))
@@ -39,7 +39,7 @@ processHeapEvents ::
   Maybe (DB.Table IP.InfoProvId IP.InfoProv) ->
   Maybe HeapProfBreakdown ->
   FullConfig ->
-  ProcessT m (Tick (WithMetaData Event)) (Tick (DList SomeMetrics))
+  ProcessT (WithMetaDataT m) (Tick Event) (Tick (DList SomeMetrics))
 processHeapEvents verbosity maybeInfoProvTable maybeHeapProfBreakdown fullConfig =
   M.fanoutTick
     [ processHeapAllocated fullConfig
@@ -59,35 +59,35 @@ processHeapEvents verbosity maybeInfoProvTable maybeHeapProfBreakdown fullConfig
 --------------------------------------------------------------------------------
 -- HeapAllocated
 
-processHeapAllocated :: FullConfig -> Process (Tick (WithMetaData Event)) (Tick SomeMetrics)
+processHeapAllocated :: (Monad m) => FullConfig -> ProcessT (WithMetaDataT m) (Tick Event) (Tick SomeMetrics)
 processHeapAllocated =
   process (Proxy @"heapAllocated") M.processHeapAllocated
 
 --------------------------------------------------------------------------------
 -- HeapSize
 
-processHeapSize :: FullConfig -> Process (Tick (WithMetaData Event)) (Tick SomeMetrics)
+processHeapSize :: (Monad m) => FullConfig -> ProcessT (WithMetaDataT m) (Tick Event) (Tick SomeMetrics)
 processHeapSize =
   process (Proxy @"heapSize") M.processHeapSize
 
 --------------------------------------------------------------------------------
 -- BlocksSize
 
-processBlocksSize :: FullConfig -> Process (Tick (WithMetaData Event)) (Tick SomeMetrics)
+processBlocksSize :: (Monad m) => FullConfig -> ProcessT (WithMetaDataT m) (Tick Event) (Tick SomeMetrics)
 processBlocksSize =
   process (Proxy @"blocksSize") M.processBlocksSize
 
 --------------------------------------------------------------------------------
 -- HeapLive
 
-processHeapLive :: FullConfig -> Process (Tick (WithMetaData Event)) (Tick SomeMetrics)
+processHeapLive :: (Monad m) => FullConfig -> ProcessT (WithMetaDataT m) (Tick Event) (Tick SomeMetrics)
 processHeapLive =
   process (Proxy @"heapLive") M.processHeapLive
 
 --------------------------------------------------------------------------------
 -- MemReturn
 
-processMemReturn :: FullConfig -> Process (Tick (WithMetaData Event)) (Tick (DList SomeMetrics))
+processMemReturn :: (Monad m) => FullConfig -> ProcessT (WithMetaDataT m) (Tick Event) (Tick (DList SomeMetrics))
 processMemReturn fullConfig =
   processAllWith fullConfig M.processMemReturn $
     select (Proxy @"memCurrent") (.current)
@@ -98,7 +98,7 @@ processMemReturn fullConfig =
 --------------------------------------------------------------------------------
 -- GcStats
 
-processGcStats :: FullConfig -> Process (Tick (WithMetaData Event)) (Tick (DList SomeMetrics))
+processGcStats :: (Monad m) => FullConfig -> ProcessT (WithMetaDataT m) (Tick Event) (Tick (DList SomeMetrics))
 processGcStats fullConfig =
   processAllWith fullConfig M.processGcStats $
     select (Proxy @"gcCopied") (.copied)
@@ -115,7 +115,7 @@ processHeapProfSample ::
   Maybe (DB.Table IP.InfoProvId IP.InfoProv) ->
   Maybe HeapProfBreakdown ->
   FullConfig ->
-  ProcessT m (Tick (WithMetaData Event)) (Tick SomeMetrics)
+  ProcessT (WithMetaDataT m) (Tick Event) (Tick SomeMetrics)
 processHeapProfSample logger maybeInfoProvTable maybeHeapProfBreakdown =
   processWith @"heapProfSample"
     MetricProcessor

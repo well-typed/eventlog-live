@@ -7,25 +7,22 @@ Portability : portable
 module GHC.Eventlog.Live.Machine.WithMetaData (
   WithMetaDataT,
   askMetaData,
+  askTimeUnixNano,
+  getTimeUnixNano,
   runWithMetaDataM,
 
   -- * MetaData
   MetaData (..),
   HeapInfo (..),
   HeapProfInfo (..),
-
-  -- * Legacy
-  WithMetaData (..),
-  setWithMetaData'value,
-  withMetaData,
-  dropMetaData,
 ) where
 
 import Control.Applicative (Alternative (..), asum)
+import Control.Monad.IO.Class (MonadIO)
 import Control.Monad.Trans.Class (MonadTrans (..))
 import Control.Monad.Trans.Reader (ReaderT (..), ask)
 import Data.Functor ((<&>))
-import Data.Machine (Is, Process, ProcessT, await, fitM, mapping, prepended, preplan, traversing, (~>))
+import Data.Machine (Is, ProcessT, await, fitM, prepended, preplan, (~>))
 import Data.Machine.Plan (PlanT)
 import Data.Text (Text)
 import Data.Word (Word64)
@@ -33,7 +30,6 @@ import GHC.Eventlog.Live.Types.HeapProfBreakdown (HeapProfBreakdown, findHeapPro
 import GHC.Eventlog.Live.Types.Time (TimeUnixNano)
 import GHC.RTS.Events (Event (..), EventInfo, PID)
 import GHC.RTS.Events qualified as E
-import GHC.Records (HasField (..))
 
 -------------------------------------------------------------------------------
 -- Start time
@@ -66,80 +62,35 @@ data MetaData = MetaData
   deriving (Show)
 
 {- |
-Values decorated with program meta data.
--}
-data WithMetaData a = WithMetaData
-  { value :: !a
-  , meta :: !MetaData
-  }
-  deriving (Functor, Show)
-
-instance HasField "timeUnixNano" (WithMetaData Event) TimeUnixNano where
-  getField i = i.value.evTime + i.meta.startTimeUnixNano
-
-instance HasField "startTimeUnixNano" (WithMetaData a) TimeUnixNano where
-  getField = (.startTimeUnixNano) . (.meta)
-
-instance HasField "processId" (WithMetaData a) PID where
-  getField = (.processId) . (.meta)
-
-instance HasField "parentProcessId" (WithMetaData a) (Maybe PID) where
-  getField = (.parentProcessId) . (.meta)
-
-instance HasField "programArgs" (WithMetaData a) [Text] where
-  getField = (.programArgs) . (.meta)
-
-instance HasField "programEnv" (WithMetaData a) (Maybe [Text]) where
-  getField = (.programEnv) . (.meta)
-
-instance HasField "rtsIdentifier" (WithMetaData a) Text where
-  getField = (.rtsIdentifier) . (.meta)
-
-instance HasField "heapInfo" (WithMetaData a) HeapInfo where
-  getField = (.heapInfo) . (.meta)
-
-instance HasField "heapProfInfo" (WithMetaData a) (Maybe HeapProfInfo) where
-  getField = (.heapProfInfo) . (.meta)
-
-instance HasField "inferredHeapProfBreakdown" (WithMetaData a) (Maybe HeapProfBreakdown) where
-  getField = (.inferredHeapProfBreakdown) . (.meta)
-
-{- |
-Setter for the value of a t`WithMetaData`
--}
-setWithMetaData'value :: WithMetaData a -> b -> WithMetaData b
-setWithMetaData'value (WithMetaData _a t) b = WithMetaData b t
-
-{- |
 Gathers `MetaData` and yields a `MetaData` record and a buffer of events, then stops.
 -}
-getMetaData :: PlanT (Is Event) x m (MetaData, [Event])
-getMetaData = start mempty []
+getMetaData :: (i -> Maybe Event) -> PlanT (Is i) x m (MetaData, [i])
+getMetaData getEvent = start mempty []
  where
   start partial buffer =
-    await >>= \ev -> case E.evSpec ev of
-      E.HeapInfoGHC{..} -> do
+    await >>= \i -> case E.evSpec <$> getEvent i of
+      Just E.HeapInfoGHC{..} -> do
         let heapInfo = mempty{maybeHeapInfo = Just HeapInfo{..}}
         start (partial <> heapInfo) buffer
-      E.HeapProfBegin{..} -> do
+      Just E.HeapProfBegin{..} -> do
         let heapProfInfo = mempty{maybeHeapProfInfo = Just HeapProfInfo{..}}
         start (partial <> heapProfInfo) buffer
-      E.OsProcessPid{..} -> do
+      Just E.OsProcessPid{..} -> do
         let processId = mempty{maybeProcessId = Just pid}
         start (partial <> processId) buffer
-      E.OsProcessParentPid{..} -> do
+      Just E.OsProcessParentPid{..} -> do
         let parentProcessId = mempty{maybeParentProcessId = Just ppid}
         start (partial <> parentProcessId) buffer
-      E.ProgramArgs{..} -> do
+      Just E.ProgramArgs{..} -> do
         let programArgs = mempty{maybeProgramArgs = Just args}
         start (partial <> programArgs) buffer
-      E.ProgramEnv{..} -> do
+      Just E.ProgramEnv{..} -> do
         let programEnv = mempty{maybeProgramEnv = Just env}
         start (partial <> programEnv) buffer
-      E.RtsIdentifier{..} -> do
+      Just E.RtsIdentifier{..} -> do
         let rtsIdentifier = mempty{maybeRtsIdentifier = Just rtsident}
         start (partial <> rtsIdentifier) buffer
-      E.WallClockTime{..} -> do
+      Just E.WallClockTime{..} -> do
         -- ...construct the singleton partial metadata for start time...
         --
         -- NOTE: This will start overflowing on Sunday, 21 July 2554
@@ -149,19 +100,16 @@ getMetaData = start mempty []
         let !wallClockTime = mempty{maybeStartTimeUnixNano = Just startTimeUnixNano}
         -- ...and combine it with the buffered partial metadata...
         start (partial <> wallClockTime) buffer
-      _evSpec
-        | -- If the event is any other init event...
-          isInitEvent ev -> do
-            -- ...buffer it and continue...
-            start partial (ev : buffer)
+      maybeEventInfo
         | -- If the event is some non-init event and the metadata is complete...
-          Just metadata <- toMetaData partial -> do
+          maybe False (not . isInit) maybeEventInfo
+        , Just metadata <- toMetaData partial -> do
             -- ...yield all the buffered events...[
             pure (metadata, reverse buffer)
-        | -- If the event is some non-init event, but the metadata is incomplete...
+        | -- Otherwise, the metadata is incomplete, so...
           otherwise ->
-            -- ...wait for the missing init event...
-            start partial (ev : buffer)
+            -- ...buffer the input and wait for the missing init event...
+            start partial (i : buffer)
 
 {- |
 A monad transformer that carries a `MetaData` value.
@@ -170,6 +118,7 @@ newtype WithMetaDataT m a = WithMetaDataT {runWithMetaDataT :: ReaderT MetaData 
   deriving newtype (Functor)
   deriving newtype (Applicative)
   deriving newtype (Monad)
+  deriving newtype (MonadIO)
   deriving newtype (MonadTrans)
 
 {- |
@@ -179,28 +128,34 @@ askMetaData :: (Monad m) => WithMetaDataT m MetaData
 askMetaData = WithMetaDataT ask
 
 {- |
+Get the wall-clock time for an event in nanoseconds.
+-}
+askTimeUnixNano :: (Monad m) => Event -> WithMetaDataT m TimeUnixNano
+askTimeUnixNano ev = (`getTimeUnixNano` ev) <$> askMetaData
+
+{- |
+Compute the wall clock time for an event in nanoseconds.
+-}
+getTimeUnixNano :: MetaData -> Event -> TimeUnixNano
+getTimeUnixNano meta ev = meta.startTimeUnixNano + ev.evTime
+
+{- |
 @`runWithMetaDataM` logger proc@ gathers `MetaData`
 -}
-runWithMetaDataM :: (Monad m) => ProcessT (WithMetaDataT m) Event r -> ProcessT m Event r
-runWithMetaDataM proc =
+runWithMetaDataM ::
+  (Monad m) =>
+  (i -> Maybe Event) ->
+  ProcessT (WithMetaDataT m) i o ->
+  ProcessT m i o
+runWithMetaDataM getEvent processor =
   preplan $
-    getMetaData <&> \(metadata, buffer) ->
-      prepended buffer ~> fitM (\action -> runReaderT action.runWithMetaDataT metadata) proc
+    getMetaData getEvent <&> \(metadata, buffer) ->
+      prepended buffer
+        ~> fitM (\action -> runReaderT action.runWithMetaDataT metadata) processor
 
-{- |
-Wrap every event in t`WithMetaData`. Every event after `E.WallClockTime` will
-have its start time field set to `Just` the process start time.
-
-This machine swallows the first and only `E.WallClockTime` event.
--}
-withMetaData :: forall m. (Monad m) => ProcessT m Event (WithMetaData Event)
-withMetaData = runWithMetaDataM (traversing ((<$> askMetaData) . WithMetaData))
-
-{- |
-Drop the t`WithMetaData` wrapper.
--}
-dropMetaData :: Process (WithMetaData a) a
-dropMetaData = mapping (.value)
+-- preplan $
+--   getMetaData <&> \(metadata, buffer) ->
+--     prepended buffer ~> fitM (\action -> runReaderT action.runWithMetaDataT metadata) proc
 
 --------------------------------------------------------------------------------
 -- Init Events
@@ -212,21 +167,18 @@ Is this event an init event?
 __Warning:__ This function returns @True@ for `E.UserBinaryMessage`, which is
 not an init event, but may be used as such by @eventlog-socket@ plugins.
 -}
-isInitEvent :: Event -> Bool
-isInitEvent = isInitEventInfo . E.evSpec
- where
-  isInitEventInfo :: EventInfo -> Bool
-  isInitEventInfo E.InfoTableProv{} = True
-  isInitEventInfo E.HeapInfoGHC{} = True
-  isInitEventInfo E.HeapProfCostCentre{} = True
-  isInitEventInfo E.OsProcessPid{} = True
-  isInitEventInfo E.OsProcessParentPid{} = True
-  isInitEventInfo E.RtsIdentifier{} = True
-  isInitEventInfo E.ProgramArgs{} = True
-  isInitEventInfo E.ProgramEnv{} = True
-  isInitEventInfo E.UserBinaryMessage{} = True
-  isInitEventInfo E.WallClockTime{} = True
-  isInitEventInfo _ = False
+isInit :: EventInfo -> Bool
+isInit E.InfoTableProv{} = True
+isInit E.HeapInfoGHC{} = True
+isInit E.HeapProfCostCentre{} = True
+isInit E.OsProcessPid{} = True
+isInit E.OsProcessParentPid{} = True
+isInit E.RtsIdentifier{} = True
+isInit E.ProgramArgs{} = True
+isInit E.ProgramEnv{} = True
+isInit E.UserBinaryMessage{} = True
+isInit E.WallClockTime{} = True
+isInit _ = False
 
 --------------------------------------------------------------------------------
 -- Heap & Heap Profile Info

@@ -21,19 +21,18 @@ module GHC.Eventlog.Live.Machine.Analysis.Thread (
   threadStateCapNo,
   ThreadStateSpan (..),
   processThreadStateSpans,
-  processThreadStateSpans',
 ) where
 
 import Control.Monad.Trans.Class (MonadTrans (..))
 import Data.Char (isSpace)
-import Data.Machine (Is (..), PlanT, Process, ProcessT, await, construct, repeatedly, yield)
+import Data.Machine (Is (..), PlanT, ProcessT, await, construct, repeatedly, yield)
 import Data.Maybe (isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Void (Void)
 import GHC.Eventlog.Live.Logger (Logger, logWarn)
 import GHC.Eventlog.Live.Machine.Core (liftRouter)
-import GHC.Eventlog.Live.Machine.WithMetaData (WithMetaData (..))
+import GHC.Eventlog.Live.Machine.WithMetaData
 import GHC.Eventlog.Live.Types.Attribute (Attrs, (~=))
 import GHC.Eventlog.Live.Types.Capability (CapNo, evCapNo)
 import GHC.Eventlog.Live.Types.Severity (Severity (..))
@@ -73,14 +72,15 @@ instance HasField "attrs" ThreadLabel Attrs where
 {- |
 This machine processes `E.ThreadLabel` events and yields t`ThreadLabel` values.
 -}
-processThreadLabel :: Process (WithMetaData Event) ThreadLabel
-processThreadLabel = repeatedly go
- where
-  go =
-    await >>= \i -> case i.value.evSpec of
-      E.ThreadLabel{..} ->
-        yield ThreadLabel{startTimeUnixNano = i.startTimeUnixNano, ..}
-      _otherwise -> pure ()
+processThreadLabel :: (Monad m) => ProcessT (WithMetaDataT m) Event ThreadLabel
+processThreadLabel =
+  repeatedly $
+    await >>= \case
+      ev
+        | E.ThreadLabel{..} <- ev.evSpec ->
+            lift (askTimeUnixNano ev) >>= \startTimeUnixNano ->
+              yield ThreadLabel{..}
+        | otherwise -> pure ()
 
 -------------------------------------------------------------------------------
 -- Thread State Spans
@@ -173,116 +173,104 @@ transitions (not pictured) from either state to the final `Finished` state
 with a `E.StopThread` event with the `ThreadFinished` status.
 -}
 processThreadStateSpans ::
+  forall m.
   (Monad m) =>
   Logger m ->
-  ProcessT m (WithMetaData Event) ThreadStateSpan
-processThreadStateSpans =
-  processThreadStateSpans' (.timeUnixNano) (.value) (const id)
-
-{- |
-Generalised version of `processThreadStateSpans` that can be adapted to work
-on arbitrary types using a getter and a lens.
--}
-processThreadStateSpans' ::
-  forall m s t.
-  (Monad m) =>
-  (s -> TimeUnixNano) ->
-  (s -> Event) ->
-  (s -> ThreadStateSpan -> t) ->
-  Logger m ->
-  ProcessT m s t
-processThreadStateSpans' timeUnixNano getEvent setThreadStateSpan logger =
+  ProcessT (WithMetaDataT m) Event ThreadStateSpan
+processThreadStateSpans logger =
   liftRouter measure spawn
  where
-  getEventTime = (.evTime) . getEvent
-  getEventInfo = (.evSpec) . getEvent
-  getEventCapNo = evCapNo . getEvent
-
-  measure :: s -> Maybe ThreadId
-  measure i = case getEventInfo i of
+  measure :: Event -> Maybe ThreadId
+  measure ev = case ev.evSpec of
     E.RunThread{thread} -> Just thread
     E.StopThread{thread} -> Just thread
     _otherwise -> Nothing
 
-  spawn :: ThreadId -> ProcessT m s t
+  spawn :: ThreadId -> ProcessT (WithMetaDataT m) Event ThreadStateSpan
   spawn thread = construct $ go Nothing
    where
-    go :: Maybe s -> PlanT (Is s) t m Void
-    go mi =
+    go :: Maybe Event -> PlanT (Is Event) ThreadStateSpan (WithMetaDataT m) Void
+    go mev =
       await >>= \case
-        j
+        ev'
           -- If the previous event was a `E.StopThread` event, and...
-          | Just E.StopThread{status} <- getEventInfo <$> mi
+          | Just E.StopThread{status} <- (.evSpec) <$> mev
           , --- ...it has the `ThreadFinished` status, then...
             isThreadFinished status ->
               -- ...ignore the current event.
-              go mi
+              go mev
           --
           -- If the current event is a `E.RunThread` event, and...
-          | E.RunThread{} <- getEventInfo j
-          , -- ...the previous event was a `E.StopThread` event, then...
-            Just E.StopThread{status} <- getEventInfo <$> mi
-          , -- ...gather the end time of the previous event, and...
-            Just startTimeUnixNano <- timeUnixNano <$> mi
-          , -- ...gather the start time of the current event, and...
-            let endTimeUnixNano = timeUnixNano j -> do
+          | E.RunThread{} <- ev'.evSpec
+          , -- ...there was a previous event, and...
+            Just ev <- mev
+          , -- ...it was a `E.StopThread` event, then...
+            E.StopThread{status} <- ev.evSpec -> do
+              -- ...gather the start time of the current event, and...
+              startTimeUnixNano <- lift (askTimeUnixNano ev')
+              -- ...gather the end time of the previous event, and...
+              endTimeUnixNano <- lift (askTimeUnixNano ev)
               -- ...yield a thread state span, and...
-              yield . setThreadStateSpan j $
-                ThreadStateSpan{threadState = Blocked status, ..}
-              go (Just j)
+              yield ThreadStateSpan{threadState = Blocked status, ..}
+              -- ...continue.
+              go (Just ev')
           --
           -- If the current event is a `E.RunThread` event, and...
-          | E.RunThread{} <- getEventInfo j
-          , -- ...the previous event was a `E.RunThread` event, then...
-            Just E.RunThread{} <- getEventInfo <$> mi -> do
+          | E.RunThread{} <- ev'.evSpec
+          , -- ...there was a previous event, and...
+            Just ev <- mev
+          , -- ...it was a `E.RunThread` event, then...
+            E.RunThread{} <- ev.evSpec -> do
               -- ...keep the oldest event.
-              go (Just $ maybe j (minBy getEventTime j) mi)
+              go (Just $! minBy (.evTime) ev ev')
           --
           -- If the current event is a `E.RunThread` event, and...
-          | E.RunThread{} <- getEventInfo j
+          | E.RunThread{} <- ev'.evSpec
           , -- ...there is no previous event, then...
-            isNothing mi ->
+            isNothing mev ->
               -- ...keep the current event.
               --
               -- The reason for the additional `isNothing` test is because,
               -- otherwise, this case might silently swallow any `E.StopThread`
               -- events for which `timeUnixNano` gives `Nothing`.
               -- By excluding these, they are forwarded to the catch-all case.
-              go (Just j)
+              go (Just ev')
           --
           -- If the current event is a `E.StopThread` event, and...
-          | E.StopThread{} <- getEventInfo j
-          , -- ...the previous event was a `E.StopThread` event, then...
-            Just E.StopThread{status} <- getEventInfo <$> mi
-          , -- ...gather the end time of the previous event, and...
-            Just startTimeUnixNano <- timeUnixNano <$> mi
-          , -- ...gather the start time of the current event, and...
-            let endTimeUnixNano = timeUnixNano j -> do
+          | E.StopThread{} <- ev'.evSpec
+          , -- ...there was a previous event, and...
+            Just ev <- mev
+          , -- ...it was a `E.StopThread` event, then...
+            E.StopThread{status} <- ev.evSpec -> do
+              -- ...gather the end time of the previous event, and...
+              startTimeUnixNano <- lift (askTimeUnixNano ev)
+              -- ...gather the start time of the current event, and...
+              endTimeUnixNano <- lift (askTimeUnixNano ev')
               -- ...yield a thread state span, and...
-              yield . setThreadStateSpan j $
-                ThreadStateSpan{threadState = Blocked status, ..}
+              yield ThreadStateSpan{threadState = Blocked status, ..}
               -- ...keep the current event.
               --
               -- This causes us to adopt every `E.StopThread` event, until
               -- we hit a `E.StopThread` event with the `ThreadFinished`, at
               -- which point the first clause will cause us to stick with it.
-              go (Just j)
+              go (Just ev')
           --
           -- If the current event is a `E.StopThread` event, and...
-          | E.StopThread{} <- getEventInfo j
-          , -- ...the previous event was a `E.RunThread` event, then...
-            Just E.RunThread{} <- getEventInfo <$> mi
+          | E.StopThread{} <- ev'.evSpec
+          , -- ...there was a previous event, and...
+            Just ev <- mev
+          , -- ...it was a `E.RunThread` event, then...
+            E.RunThread{} <- ev.evSpec
           , -- ...gather the capability of the `E.RunThread` event, and...
-            Just capNo <- getEventCapNo =<< mi
-          , -- ...gather the end time of the previous event, and...
-            Just startTimeUnixNano <- timeUnixNano <$> mi
-          , -- ...gather the start time of the current event, and...
-            let endTimeUnixNano = timeUnixNano j -> do
+            Just capNo <- evCapNo ev -> do
+              -- ...gather the end time of the previous event, and...
+              startTimeUnixNano <- lift (askTimeUnixNano ev)
+              -- ...gather the start time of the current event, and...
+              endTimeUnixNano <- lift (askTimeUnixNano ev')
               -- ...yield a thread state span, and...
-              yield . setThreadStateSpan j $
-                ThreadStateSpan{threadState = Running capNo, ..}
+              yield ThreadStateSpan{threadState = Running capNo, ..}
               -- ...keep the current event.
-              go (Just j)
+              go (Just ev')
           --
           -- If the current event is any other event, then...
           | otherwise -> do
@@ -294,8 +282,8 @@ processThreadStateSpans' timeUnixNano getEvent setThreadStateSpan logger =
                         \This happens once per running thread when connecting to a running process,\n\
                         \but should not happen multiple times per thread."
                         thread
-                        (showEventInfo (getEventInfo j))
-              lift $ logWarn logger $ msg
+                        (showEventInfo (ev'.evSpec))
+              lift . lift $ logWarn logger $ msg
 
               --
               -- This case may trigger for any event that isn't `E.RunThread`
@@ -304,7 +292,7 @@ processThreadStateSpans' timeUnixNano getEvent setThreadStateSpan logger =
               -- any event for which `timeUnixNano` returns `Nothing`.
               --
               -- ...ignore it.
-              go mi
+              go mev
 
 -------------------------------------------------------------------------------
 -- Internal Helpers

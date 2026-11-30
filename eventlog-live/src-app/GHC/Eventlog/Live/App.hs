@@ -36,10 +36,10 @@ import GHC.Eventlog.Live.App.Server (ControlHooks (..), ServerHandle (..), start
 import GHC.Eventlog.Live.Config (FullConfig (..))
 import GHC.Eventlog.Live.Config qualified as C
 import GHC.Eventlog.Live.Logger (InternalMetric (..), Logger, chanLogger, chanSource, filterBySeverity, logDebug, logException, logFatal, logInfo, logMetric, logTick, lossyChanSource, mkStderrLogger, withScope)
-import GHC.Eventlog.Live.Machine.Core (Tick (..), dropTick, onlyTick)
+import GHC.Eventlog.Live.Machine.Core (Tick (..), dropTick, onlyTick, toMaybe)
 import GHC.Eventlog.Live.Machine.Core qualified as M
 import GHC.Eventlog.Live.Machine.Validate (validateInput)
-import GHC.Eventlog.Live.Machine.WithMetaData qualified as M
+import GHC.Eventlog.Live.Machine.WithMetaData (runWithMetaDataM)
 import GHC.Eventlog.Live.Processor (InstrumentationScope (..), Resource (..), processEventlogTelemetry, processInternalTelemetry)
 import GHC.Eventlog.Live.Source (runWithEventlogSourceHandle, withEventlogSourceHandle)
 import GHC.Eventlog.Live.Types.Attribute (AttrValue (..), (~=))
@@ -150,9 +150,13 @@ main =
                   ~> filtered isCostCentre
                   ~> indexInfoProvEvents (ipedb `onlyIf` isNothing maybeIpeDBPath)
               , -- Process the eventlog events.
-                M.liftTick (filtered (\ev -> not (isCostCentre ev || isInfoTableProv ev)) ~> M.withMetaData logger)
-                  ~> processEventlogTelemetry logger fullConfig eventlogResource appScope maybeHeapProfBreakdown ccdb ipedb
-                  ~> M.liftTick (mapping D.singleton)
+                M.liftTick (filtered (\ev -> not (isCostCentre ev || isInfoTableProv ev)))
+                  ~> runWithMetaDataM
+                    logger
+                    toMaybe
+                    ( processEventlogTelemetry logger fullConfig eventlogResource appScope maybeHeapProfBreakdown ccdb ipedb
+                        ~> M.liftTick (mapping D.singleton)
+                    )
               ]
               ~> M.liftTick asParts
               ~> sending exportRequestInChan

@@ -27,15 +27,17 @@ import Control.Monad (unless, when)
 import Control.Monad.IO.Class (MonadIO (..))
 import Control.Monad.Trans.Class (MonadTrans (..))
 import Data.Foldable (for_)
+import Data.Functor ((<&>))
 import Data.HashMap.Strict (HashMap)
 import Data.HashMap.Strict qualified as M
 import Data.List qualified as L
-import Data.Machine (Process, ProcessT, await, construct, repeatedly, yield)
+import Data.Machine (Is, PlanT, ProcessT, await, construct, repeatedly, yield)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Void (Void)
 import Data.Word (Word32, Word64)
 import GHC.Eventlog.Live.Logger (Logger, logTrace, logWarn)
-import GHC.Eventlog.Live.Machine.WithMetaData (WithMetaData (..))
+import GHC.Eventlog.Live.Machine.WithMetaData (MetaData (..), WithMetaDataT, askMetaData, getTimeUnixNano)
 import GHC.Eventlog.Live.Types.Attribute (Attrs, (~=))
 import GHC.Eventlog.Live.Types.Capability (evCapNo)
 import GHC.Eventlog.Live.Types.Group (GroupBy (..))
@@ -62,13 +64,13 @@ This machine processes `E.HeapAllocated` events into metrics.
 
 This metric is the total bytes allocated over the whole run by the heap capability set.
 -}
-processHeapAllocated :: Process (WithMetaData Event) (Metric Word64)
+processHeapAllocated :: (Monad m) => ProcessT (WithMetaDataT m) Event (Metric Word64)
 processHeapAllocated =
   repeatedly $
     await >>= \case
-      i
-        | E.HeapAllocated{..} <- i.value.evSpec ->
-            yield $ metric i allocBytes []
+      ev
+        | E.HeapAllocated{..} <- ev.evSpec ->
+            yield =<< lift (metric ev allocBytes [])
         | otherwise -> pure ()
 
 -------------------------------------------------------------------------------
@@ -79,13 +81,13 @@ This machine processes `E.HeapSize` events into metrics.
 
 This metric is the current bytes allocated from the OS to use for the heap.
 -}
-processHeapSize :: Process (WithMetaData Event) (Metric Word64)
+processHeapSize :: (Monad m) => ProcessT (WithMetaDataT m) Event (Metric Word64)
 processHeapSize =
   repeatedly $
     await >>= \case
-      i
-        | E.HeapSize{..} <- i.value.evSpec -> do
-            yield $ metric i sizeBytes []
+      ev
+        | E.HeapSize{..} <- ev.evSpec -> do
+            yield =<< lift (metric ev sizeBytes [])
         | otherwise -> pure ()
 
 -------------------------------------------------------------------------------
@@ -94,13 +96,13 @@ processHeapSize =
 {- |
 This machine processes `E.BlocksSize` events into metrics.
 -}
-processBlocksSize :: Process (WithMetaData Event) (Metric Word64)
+processBlocksSize :: (Monad m) => ProcessT (WithMetaDataT m) Event (Metric Word64)
 processBlocksSize =
   repeatedly $
     await >>= \case
-      i
-        | E.BlocksSize{..} <- i.value.evSpec -> do
-            yield $ metric i blocksSize []
+      ev
+        | E.BlocksSize{..} <- ev.evSpec -> do
+            yield =<< lift (metric ev blocksSize [])
         | otherwise -> pure ()
 
 -------------------------------------------------------------------------------
@@ -111,13 +113,13 @@ This machine processes `E.HeapLive` events into metrics.
 
 This metric is the current amount of live/reachable data in the heap.
 -}
-processHeapLive :: Process (WithMetaData Event) (Metric Word64)
+processHeapLive :: (Monad m) => ProcessT (WithMetaDataT m) Event (Metric Word64)
 processHeapLive =
   repeatedly $
     await >>= \case
-      i
-        | E.HeapLive{..} <- i.value.evSpec -> do
-            yield $ metric i liveBytes []
+      ev
+        | E.HeapLive{..} <- ev.evSpec -> do
+            yield =<< lift (metric ev liveBytes [])
         | otherwise -> pure ()
 
 -------------------------------------------------------------------------------
@@ -138,13 +140,13 @@ data MemReturn = MemReturn
 {- |
 This machine processes `E.MemReturn` events into metrics.
 -}
-processMemReturn :: Process (WithMetaData Event) (Metric MemReturn)
+processMemReturn :: (Monad m) => ProcessT (WithMetaDataT m) Event (Metric MemReturn)
 processMemReturn =
   repeatedly $
     await >>= \case
-      i
-        | E.MemReturn{..} <- i.value.evSpec -> do
-            yield $ metric i MemReturn{..} []
+      ev
+        | E.MemReturn{..} <- ev.evSpec -> do
+            yield =<< lift (metric ev MemReturn{..} [])
         | otherwise -> pure ()
 
 -------------------------------------------------------------------------------
@@ -169,15 +171,13 @@ data GcStats = GcStats
 {- |
 This machine processes `E.GCStatsGHC` events into metrics.
 -}
-processGcStats :: Process (WithMetaData Event) (Metric GcStats)
+processGcStats :: (Monad m) => ProcessT (WithMetaDataT m) Event (Metric GcStats)
 processGcStats =
   repeatedly $
     await >>= \case
-      i
-        | E.GCStatsGHC{..} <- i.value.evSpec -> do
-            yield $
-              metric i GcStats{copied, slop, fragmentation = frag} $
-                ["gen" ~= gen]
+      ev
+        | E.GCStatsGHC{..} <- ev.evSpec -> do
+            yield =<< lift (metric ev GcStats{copied, slop, fragmentation = frag} ["gen" ~= gen])
         | otherwise -> pure ()
 
 -------------------------------------------------------------------------------
@@ -244,11 +244,12 @@ This machine processes `E.HeapProfSampleString` events into metrics and
 `E.HeapProfSampleBegin` and `E.HeapProfSampleEnd` events into an era stack.
 -}
 processHeapProfSample ::
+  forall m.
   (MonadIO m) =>
   Logger m ->
   Maybe (Table InfoProvId InfoProv) ->
   Maybe HeapProfBreakdown ->
-  ProcessT m (WithMetaData Event) HeapProfSample
+  ProcessT (WithMetaDataT m) Event HeapProfSample
 processHeapProfSample logger maybeInfoProvTable maybeHeapProfBreakdown =
   construct $
     go
@@ -258,9 +259,9 @@ processHeapProfSample logger maybeInfoProvTable maybeHeapProfBreakdown =
         , maybeHeapProfSample = mempty
         }
  where
-  -- go :: HeapProfSampleState -> PlanT (Is (WithMetaData Event)) HeapProfSample m Void
+  go :: HeapProfSampleState -> PlanT (Is Event) HeapProfSample (WithMetaDataT m) Void
   go st@HeapProfSampleState{..} = do
-    await >>= \i -> case i.value.evSpec of
+    (,) <$> lift askMetaData <*> await >>= \(metadata, ev) -> case E.evSpec ev of
       -- Announces the beginning of a heap profile sample.
       E.HeapProfSampleBegin{..} -> do
         -- Check that maybeHeapProfSample is Nothing.
@@ -268,7 +269,7 @@ processHeapProfSample logger maybeInfoProvTable maybeHeapProfBreakdown =
           let msg =
                 "Unexpected event HeapProfSampleBegin while previous garbage collection pass was left open.\n\
                 \This may indicate that the eventlog is not properly ordered or that its semantics have changed."
-          lift $ logWarn logger $ msg
+          lift . lift $ logWarn logger $ msg
 
           -- Yield the previous sample data anyway.
           yield heapProfSampleData
@@ -291,7 +292,7 @@ processHeapProfSample logger maybeInfoProvTable maybeHeapProfBreakdown =
                       printf
                         "Eventlog closed era %d, but there is no current era."
                         heapProfSampleEra
-              lift $ logWarn logger $ msg
+              lift . lift $ logWarn logger $ msg
               pure heapProfSampleEraStack
             Just (currentEra, heapProfSampleEraStack') -> do
               unless (currentEra == heapProfSampleEra) $ do
@@ -301,7 +302,7 @@ processHeapProfSample logger maybeInfoProvTable maybeHeapProfBreakdown =
                           "Eventlog closed era %d, but the current era is era %d."
                           heapProfSampleEra
                           currentEra
-                lift $ logWarn logger $ msg
+                lift . lift $ logWarn logger $ msg
               pure heapProfSampleEraStack'
         go
           st
@@ -311,34 +312,34 @@ processHeapProfSample logger maybeInfoProvTable maybeHeapProfBreakdown =
       -- Announces a heap profile sample.
       E.HeapProfSampleString{..}
         -- If there is no heap profile breakdown, issue a warning, then disable warnings.
-        | Nothing <- i.inferredHeapProfBreakdown <|> maybeHeapProfBreakdown
+        | Nothing <- metadata.inferredHeapProfBreakdown <|> maybeHeapProfBreakdown
         , shouldWarn -> do
             let msg =
                   "Cannot infer heap profile breakdown.\n\
                   \         If your binary was compiled with a GHC version prior to 9.14,\n\
                   \         you must also pass the heap profile type to this executable.\n\
                   \         See: https://gitlab.haskell.org/ghc/ghc/-/commit/76d392a"
-            lift $ logWarn logger $ msg
+            lift . lift $ logWarn logger $ msg
             go st{shouldWarn = False}
         -- If the heap profile breakdown is by info table, but the shared info
         -- prov table was not provided, issue a warning, then disable warnings.
-        | Just HeapProfBreakdownInfoTable <- i.inferredHeapProfBreakdown <|> maybeHeapProfBreakdown
+        | Just HeapProfBreakdownInfoTable <- metadata.inferredHeapProfBreakdown <|> maybeHeapProfBreakdown
         , Nothing <- maybeInfoProvTable -> do
             let msg =
                   "Heap profile breakdown is "
                     <> heapProfBreakdownShow HeapProfBreakdownInfoTable
                     <> ", but no shared InfoProv table was provided."
-            lift $ logWarn logger $ T.pack msg
+            lift . lift $ logWarn logger $ T.pack msg
             go st{shouldWarn = False}
         -- If the heap profile breakdown is biographical, issue a warning, then disable warnings.
-        | Just HeapProfBreakdownBiography <- i.inferredHeapProfBreakdown <|> maybeHeapProfBreakdown -> do
+        | Just HeapProfBreakdownBiography <- metadata.inferredHeapProfBreakdown <|> maybeHeapProfBreakdown -> do
             let msg =
                   "Unsupported heap profile breakdown "
                     <> heapProfBreakdownShow HeapProfBreakdownBiography
-            lift $ logWarn logger $ T.pack msg
+            lift . lift $ logWarn logger $ T.pack msg
             go st{shouldWarn = False}
         -- If there is a heap profile breakdown, handle it appropriately.
-        | Just heapProfBreakdown <- i.inferredHeapProfBreakdown <|> maybeHeapProfBreakdown -> do
+        | Just heapProfBreakdown <- metadata.inferredHeapProfBreakdown <|> maybeHeapProfBreakdown -> do
             -- If the heap profile breakdown is by info table, add the info table.
             maybeInfoProv <-
               case heapProfBreakdown of
@@ -346,17 +347,17 @@ processHeapProfSample logger maybeInfoProvTable maybeHeapProfBreakdown =
                 HeapProfBreakdownInfoTable | Just infoProvTable <- maybeInfoProvTable ->
                   case readMaybe (T.unpack heapProfLabel) of
                     Nothing -> do
-                      lift . logWarn logger $
+                      lift . lift . logWarn logger $
                         "Expected InfoProv ID, found '" <> heapProfLabel <> "' for HeapProfSampleString."
                       pure Nothing
                     Just infoProvPtr -> do
                       maybeInfoProv <- liftIO $ DB.lookup infoProvTable infoProvPtr
                       case maybeInfoProv of
                         Nothing ->
-                          when (infoProvPtr /= InfoProvId 0) . lift . logWarn logger $
+                          when (infoProvPtr /= InfoProvId 0) . lift . lift . logWarn logger $
                             "Could not resolve IPE for " <> T.pack (show infoProvPtr) <> "."
                         Just infoProv ->
-                          lift . logTrace logger $
+                          lift . lift . logTrace logger $
                             "Resolved IPE for " <> T.pack (show infoProvPtr) <> " to " <> infoProv.ipName <> "."
                       pure maybeInfoProv
                 _otherwise -> pure Nothing
@@ -367,26 +368,26 @@ processHeapProfSample logger maybeInfoProvTable maybeHeapProfBreakdown =
                   let msg =
                         "Unexpected event HeapProfSampleString out of scope of HeapProfSampleBegin and HeapProfSampleEnd.\n\
                         \This may indicate that the eventlog is not properly ordered or that its semantics have changed."
-                  lift $ logWarn logger $ msg
+                  lift . lift $ logWarn logger $ msg
                   pure mempty
                 Just heapProfSampleData ->
                   pure heapProfSampleData
             -- Update the HeapProfSample
-            let heapProfSample =
-                  metric i heapProfResidency $
-                    [ "heapProfBreakdown" ~= heapProfBreakdownShow heapProfBreakdown
-                    , "heapProfId" ~= heapProfId
-                    , "heapProfLabel" ~= heapProfLabel
-                    , "heapProfSampleEra" ~= (fst <$> L.uncons heapProfSampleEraStack)
-                    , "ipName" ~= fmap (.ipName) maybeInfoProv
-                    , "ipClosureDesc" ~= fmap (.ipClosureDesc) maybeInfoProv
-                    , "ipTyDesc" ~= fmap (.ipTyDesc) maybeInfoProv
-                    , "ipLabel" ~= fmap (.ipLabel) maybeInfoProv
-                    , "ipModule" ~= fmap (.ipModule) maybeInfoProv
-                    , "ipSrcLoc" ~= fmap (flip (ppSrcLoc . (.ipSrcLoc)) "") maybeInfoProv
-                    ]
+            heapProfSample <-
+              lift . metric ev heapProfResidency $
+                [ "heapProfBreakdown" ~= heapProfBreakdownShow heapProfBreakdown
+                , "heapProfId" ~= heapProfId
+                , "heapProfLabel" ~= heapProfLabel
+                , "heapProfSampleEra" ~= (fst <$> L.uncons heapProfSampleEraStack)
+                , "ipName" ~= fmap (.ipName) maybeInfoProv
+                , "ipClosureDesc" ~= fmap (.ipClosureDesc) maybeInfoProv
+                , "ipTyDesc" ~= fmap (.ipTyDesc) maybeInfoProv
+                , "ipLabel" ~= fmap (.ipLabel) maybeInfoProv
+                , "ipModule" ~= fmap (.ipModule) maybeInfoProv
+                , "ipSrcLoc" ~= fmap (flip (ppSrcLoc . (.ipSrcLoc)) "") maybeInfoProv
+                ]
             heapProfSampleData' <-
-              lift $ insertHeapProfSampleString logger heapProfLabel heapProfSample heapProfSampleData
+              lift . lift $ insertHeapProfSampleString logger heapProfLabel heapProfSample heapProfSampleData
             -- Continue with the updated HeapProfSampleState
             go
               st
@@ -405,14 +406,16 @@ Internal helper. Construct a t`Metric` from an event with a start time
 This is a smart constructor that pulls the various timestamps out of the event.
 -}
 metric ::
-  WithMetaData Event ->
+  (Monad m) =>
+  Event ->
   v ->
   Attrs ->
-  Metric v
-metric i v attrs =
-  Metric
-    { value = v
-    , timeUnixNano = i.timeUnixNano
-    , startTimeUnixNano = i.startTimeUnixNano
-    , attrs = ["capNo" ~= evCapNo i.value] <> attrs
-    }
+  WithMetaDataT m (Metric v)
+metric ev v attrs =
+  askMetaData <&> \meta ->
+    Metric
+      { value = v
+      , timeUnixNano = getTimeUnixNano meta ev
+      , startTimeUnixNano = meta.startTimeUnixNano
+      , attrs = ["capNo" ~= evCapNo ev] <> attrs
+      }

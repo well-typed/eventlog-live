@@ -11,6 +11,7 @@ module GHC.Eventlog.Live.Machine.Core (
   TickInfo (..),
   HasTickInfo,
   Tick (Item, Tick, TickWithInfo, tickInfo),
+  toMaybe,
   fanoutTick,
   batchByTickList,
   batchByTicksList,
@@ -128,6 +129,14 @@ deriving instance Functor Tick
 deriving instance Foldable Tick
 deriving instance Traversable Tick
 deriving instance (Show a) => Show (Tick a)
+
+{- |
+Convert a `Tick` to a `Maybe`.
+-}
+toMaybe :: Tick a -> Maybe a
+toMaybe = \case
+  Tick -> Nothing
+  Item a -> Just a
 
 {- |
 Internal helper.

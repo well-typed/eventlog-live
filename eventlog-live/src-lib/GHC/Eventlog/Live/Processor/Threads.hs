@@ -12,21 +12,23 @@ module GHC.Eventlog.Live.Processor.Threads (
 where
 
 import Control.Monad.IO.Class (MonadIO (..))
+import Control.Monad.Trans.Class (MonadTrans (..))
 import Data.DList (DList)
 import Data.DList qualified as D
-import Data.Machine (ProcessT, asParts, mapping, (~>))
+import Data.Machine (ProcessT, asParts, fitM, mapping, (~>))
 import Data.Machine.Fanout (fanout)
 import Data.Proxy (Proxy (..))
 import GHC.Eventlog.Live.Config (FullConfig (..))
 import GHC.Eventlog.Live.Config qualified as C
 import GHC.Eventlog.Live.Logger (Logger)
+import GHC.Eventlog.Live.Machine.Analysis.Capability (CapabilityUsageSpan, GCSpan, MutatorSpan)
 import GHC.Eventlog.Live.Machine.Analysis.Capability qualified as M
+import GHC.Eventlog.Live.Machine.Analysis.Thread (ThreadStateSpan)
 import GHC.Eventlog.Live.Machine.Analysis.Thread qualified as M
 import GHC.Eventlog.Live.Machine.Core (Tick)
 import GHC.Eventlog.Live.Machine.Core qualified as M
 import GHC.Eventlog.Live.Machine.Validate (validateOrder)
-import GHC.Eventlog.Live.Machine.WithMetaData (WithMetaData (..))
-import GHC.Eventlog.Live.Machine.WithMetaData qualified as M
+import GHC.Eventlog.Live.Machine.WithMetaData (WithMetaDataT)
 import GHC.Eventlog.Live.Processor.Core (runIf)
 import GHC.Eventlog.Live.Processor.Core.Metrics qualified as CM
 import GHC.Eventlog.Live.Processor.Core.Traces qualified as CT
@@ -40,20 +42,20 @@ processThreadEvents ::
   (MonadIO m) =>
   Logger m ->
   FullConfig ->
-  ProcessT m (Tick (WithMetaData Event)) (Tick (DList (Either SomeMetrics SomeSpans)))
-processThreadEvents verbosity fullConfig =
+  ProcessT (WithMetaDataT m) (Tick Event) (Tick (DList (Either SomeMetrics SomeSpans)))
+processThreadEvents logger fullConfig =
   runIf (shouldProcessThreadEvents fullConfig) $
-    M.sortByTicks (.value.evTime) fullConfig.eventlogFlushIntervalX
+    M.sortByTicks (.evTime) fullConfig.eventlogFlushIntervalX
       ~> M.liftTick
         ( fanout
-            [ validateOrder verbosity (.value.evTime)
+            [ fitM lift (validateOrder logger (.evTime))
             , runIf (shouldComputeCapabilityUsageSpan fullConfig) $
-                M.processGCSpans verbosity
+                M.processGCSpans logger
                   ~> mapping (D.singleton . A)
             , runIf (shouldComputeThreadStateSpan fullConfig) $
-                M.processThreadStateSpans' (.timeUnixNano) (.value) M.setWithMetaData'value verbosity
+                M.processThreadStateSpans logger
                   ~> fanout
-                    [ M.asMutatorSpans' (.value) M.setWithMetaData'value
+                    [ M.asMutatorSpans
                         ~> mapping (D.singleton . B)
                     , mapping (D.singleton . C)
                     ]
@@ -71,19 +73,19 @@ processThreadEvents verbosity fullConfig =
                         ~> M.liftTick (mapping D.singleton)
                     ]
                   ~> mapping (fmap (fmap Left))
-              , M.liftTick M.dropMetaData
-                  ~> CT.process (Proxy @"capabilityUsage") fullConfig
+              , CT.process (Proxy @"capabilityUsage") fullConfig
                   ~> M.liftTick (mapping (D.singleton . Right))
               ]
         , M.liftTick (mapping rightToMaybe ~> asParts)
-            ~> M.liftTick M.dropMetaData
             ~> CT.process (Proxy @"threadState") fullConfig
             ~> M.liftTick (mapping (D.singleton . Right))
         ]
  where
+  repackCapabilityUsageSpanOrThreadStateSpan ::
+    ABC GCSpan MutatorSpan ThreadStateSpan -> Either CapabilityUsageSpan ThreadStateSpan
   repackCapabilityUsageSpanOrThreadStateSpan = \case
-    A i -> Left $ fmap Left i
-    B i -> Left $ fmap Right i
+    A i -> Left (Left i)
+    B i -> Left (Right i)
     C i -> Right i
 
 {- |

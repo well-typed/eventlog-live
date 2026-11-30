@@ -9,9 +9,10 @@ Portability : portable
 -}
 module GHC.Eventlog.Live.Machine.Analysis.Log where
 
-import Data.Machine (Process, await, repeatedly, yield)
+import Control.Monad.Trans.Class (MonadTrans (..))
+import Data.Machine (ProcessT, await, repeatedly, yield)
 import Data.Text (Text)
-import GHC.Eventlog.Live.Machine.WithMetaData (WithMetaData (..))
+import GHC.Eventlog.Live.Machine.WithMetaData (WithMetaDataT, askTimeUnixNano)
 import GHC.Eventlog.Live.Types.Attribute (Attrs, (~=))
 import GHC.Eventlog.Live.Types.Capability (CapNo, evCapNo)
 import GHC.Eventlog.Live.Types.Severity (Severity (..))
@@ -38,18 +39,14 @@ instance HasField "attrs" UserMessage Attrs where
 {- |
 This machine processes `E.UserMessage` events into logs.
 -}
-processUserMessage :: Process (WithMetaData Event) UserMessage
+processUserMessage :: (Monad m) => ProcessT (WithMetaDataT m) Event UserMessage
 processUserMessage =
   repeatedly $
     await >>= \case
-      i
-        | E.UserMessage{..} <- i.value.evSpec ->
-            yield
-              UserMessage
-                { value = msg
-                , timeUnixNano = i.timeUnixNano
-                , capNo = evCapNo i.value
-                }
+      ev
+        | E.UserMessage{..} <- ev.evSpec -> do
+            lift (askTimeUnixNano ev) >>= \timeUnixNano ->
+              yield UserMessage{value = msg, capNo = evCapNo ev, ..}
         | otherwise -> pure ()
 
 --------------------------------------------------------------------------------
@@ -70,16 +67,12 @@ instance HasField "attrs" UserMarker Attrs where
 {- |
 This machine processes `E.UserMarker` events into logs.
 -}
-processUserMarker :: Process (WithMetaData Event) UserMarker
+processUserMarker :: (Monad m) => ProcessT (WithMetaDataT m) Event UserMarker
 processUserMarker =
   repeatedly $
     await >>= \case
-      i
-        | E.UserMarker{..} <- i.value.evSpec ->
-            yield
-              UserMarker
-                { value = markername
-                , timeUnixNano = i.timeUnixNano
-                , capNo = evCapNo i.value
-                }
+      ev
+        | E.UserMarker{..} <- ev.evSpec ->
+            lift (askTimeUnixNano ev) >>= \timeUnixNano ->
+              yield UserMarker{value = markername, capNo = evCapNo ev, ..}
         | otherwise -> pure ()
