@@ -1,5 +1,3 @@
-{-# LANGUAGE OverloadedStrings #-}
-
 {- |
 Module      : GHC.Eventlog.Live.Machine.WithMetaData
 Description : Machines for processing eventlog data.
@@ -7,6 +5,16 @@ Stability   : experimental
 Portability : portable
 -}
 module GHC.Eventlog.Live.Machine.WithMetaData (
+  WithMetaDataT,
+  askMetaData,
+  runWithMetaDataM,
+
+  -- * MetaData
+  MetaData (..),
+  HeapInfo (..),
+  HeapProfInfo (..),
+
+  -- * Legacy
   WithMetaData (..),
   setWithMetaData'value,
   withMetaData,
@@ -14,16 +22,13 @@ module GHC.Eventlog.Live.Machine.WithMetaData (
 ) where
 
 import Control.Applicative (Alternative (..), asum)
-import Control.Monad (forever, when)
 import Control.Monad.Trans.Class (MonadTrans (..))
-import Data.Foldable (for_)
-import Data.Machine (Is, Process, ProcessT, await, construct, mapping, yield)
+import Control.Monad.Trans.Reader (ReaderT (..), ask)
+import Data.Functor ((<&>))
+import Data.Machine (Is, Process, ProcessT, await, fitM, mapping, prepended, preplan, traversing, (~>))
 import Data.Machine.Plan (PlanT)
 import Data.Text (Text)
-import Data.Text qualified as T
-import Data.Void (Void)
 import Data.Word (Word64)
-import GHC.Eventlog.Live.Logger (Logger, logWarn)
 import GHC.Eventlog.Live.Types.HeapProfBreakdown (HeapProfBreakdown, findHeapProfBreakdown)
 import GHC.Eventlog.Live.Types.Time (TimeUnixNano)
 import GHC.RTS.Events (Event (..), EventInfo, PID)
@@ -106,38 +111,34 @@ setWithMetaData'value :: WithMetaData a -> b -> WithMetaData b
 setWithMetaData'value (WithMetaData _a t) b = WithMetaData b t
 
 {- |
-Wrap every event in t`WithMetaData`. Every event after `E.WallClockTime` will
-have its start time field set to `Just` the process start time.
-
-This machine swallows the first and only `E.WallClockTime` event.
+Gathers `MetaData` and yields a `MetaData` record and a buffer of events, then stops.
 -}
-withMetaData :: forall m. (Monad m) => Logger m -> ProcessT m Event (WithMetaData Event)
-withMetaData logger = construct $ start mempty 0 []
+getMetaData :: PlanT (Is Event) x m (MetaData, [Event])
+getMetaData = start mempty []
  where
-  start :: PartialMetaData -> Word -> [Event] -> PlanT (Is Event) (WithMetaData Event) m Void
-  start partial nonInitCount buffer =
+  start partial buffer =
     await >>= \ev -> case E.evSpec ev of
       E.HeapInfoGHC{..} -> do
         let heapInfo = mempty{maybeHeapInfo = Just HeapInfo{..}}
-        start (partial <> heapInfo) nonInitCount buffer
+        start (partial <> heapInfo) buffer
       E.HeapProfBegin{..} -> do
         let heapProfInfo = mempty{maybeHeapProfInfo = Just HeapProfInfo{..}}
-        start (partial <> heapProfInfo) nonInitCount buffer
+        start (partial <> heapProfInfo) buffer
       E.OsProcessPid{..} -> do
         let processId = mempty{maybeProcessId = Just pid}
-        start (partial <> processId) nonInitCount buffer
+        start (partial <> processId) buffer
       E.OsProcessParentPid{..} -> do
         let parentProcessId = mempty{maybeParentProcessId = Just ppid}
-        start (partial <> parentProcessId) nonInitCount buffer
+        start (partial <> parentProcessId) buffer
       E.ProgramArgs{..} -> do
         let programArgs = mempty{maybeProgramArgs = Just args}
-        start (partial <> programArgs) nonInitCount buffer
+        start (partial <> programArgs) buffer
       E.ProgramEnv{..} -> do
         let programEnv = mempty{maybeProgramEnv = Just env}
-        start (partial <> programEnv) nonInitCount buffer
+        start (partial <> programEnv) buffer
       E.RtsIdentifier{..} -> do
         let rtsIdentifier = mempty{maybeRtsIdentifier = Just rtsident}
-        start (partial <> rtsIdentifier) nonInitCount buffer
+        start (partial <> rtsIdentifier) buffer
       E.WallClockTime{..} -> do
         -- ...construct the singleton partial metadata for start time...
         --
@@ -147,33 +148,53 @@ withMetaData logger = construct $ start mempty 0 []
         let !startTimeUnixNano = sec * 1_000_000_000 + fromIntegral nsec
         let !wallClockTime = mempty{maybeStartTimeUnixNano = Just startTimeUnixNano}
         -- ...and combine it with the buffered partial metadata...
-        start (partial <> wallClockTime) nonInitCount buffer
+        start (partial <> wallClockTime) buffer
       _evSpec
         | -- If the event is any other init event...
           isInitEvent ev -> do
             -- ...buffer it and continue...
-            start partial nonInitCount (ev : buffer)
+            start partial (ev : buffer)
         | -- If the event is some non-init event and the metadata is complete...
           Just metadata <- toMetaData partial -> do
             -- ...yield all the buffered events...[
-            for_ (reverse buffer) $ \ev' ->
-              yield (WithMetaData ev' metadata)
-            -- ..then continue with the complete metadata.
-            continue metadata
+            pure (metadata, reverse buffer)
         | -- If the event is some non-init event, but the metadata is incomplete...
-          otherwise -> do
-            -- ...mention that you're worried about this state of affairs...
-            -- (But only every 1,000 events.)
-            when (nonInitCount `mod` 1_000 == 0) . lift . logWarn logger $
-              "Received " <> T.show nonInitCount <> "unexpected non-init event(s) before complete set of events: " <> T.show ev
-            -- ...and wait for the missing init event...
-            start partial (nonInitCount + 1) (ev : buffer)
+          otherwise ->
+            -- ...wait for the missing init event...
+            start partial (ev : buffer)
 
-  -- Add the completed metadata to each future event...
-  continue :: MetaData -> PlanT (Is Event) (WithMetaData Event) m Void
-  continue metadata =
-    forever $
-      await >>= \ev -> yield (WithMetaData ev metadata)
+{- |
+A monad transformer that carries a `MetaData` value.
+-}
+newtype WithMetaDataT m a = WithMetaDataT {runWithMetaDataT :: ReaderT MetaData m a}
+  deriving newtype (Functor)
+  deriving newtype (Applicative)
+  deriving newtype (Monad)
+  deriving newtype (MonadTrans)
+
+{- |
+Get the `MetaData` value in a `WithMetaDataT` monad.
+-}
+askMetaData :: (Monad m) => WithMetaDataT m MetaData
+askMetaData = WithMetaDataT ask
+
+{- |
+@`runWithMetaDataM` logger proc@ gathers `MetaData`
+-}
+runWithMetaDataM :: (Monad m) => ProcessT (WithMetaDataT m) Event r -> ProcessT m Event r
+runWithMetaDataM proc =
+  preplan $
+    getMetaData <&> \(metadata, buffer) ->
+      prepended buffer ~> fitM (\action -> runReaderT action.runWithMetaDataT metadata) proc
+
+{- |
+Wrap every event in t`WithMetaData`. Every event after `E.WallClockTime` will
+have its start time field set to `Just` the process start time.
+
+This machine swallows the first and only `E.WallClockTime` event.
+-}
+withMetaData :: forall m. (Monad m) => ProcessT m Event (WithMetaData Event)
+withMetaData = runWithMetaDataM (traversing ((<$> askMetaData) . WithMetaData))
 
 {- |
 Drop the t`WithMetaData` wrapper.
