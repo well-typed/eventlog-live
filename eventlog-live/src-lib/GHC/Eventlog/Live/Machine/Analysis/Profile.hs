@@ -33,7 +33,7 @@ import Data.Vector (Vector)
 import Data.Vector qualified as V
 import Data.Word (Word16, Word32, Word8)
 import GHC.Eventlog.Live.Logger (Logger, logError, logWarn)
-import GHC.Eventlog.Live.Machine.WithMetaData (WithMetaData (..))
+import GHC.Eventlog.Live.Machine.WithMetaData (WithMetaDataT, askTimeUnixNano)
 import GHC.Eventlog.Live.Types.Attribute (Attrs, (~=))
 import GHC.Eventlog.Live.Types.Capability (CapNo (..), fromCapabilityId)
 import GHC.Eventlog.Live.Types.Profiles (Location (..))
@@ -136,19 +136,19 @@ processGhcStackProfilerData ::
   (MonadIO m) =>
   Logger m ->
   DB.Table InfoProvId InfoProv ->
-  ProcessT m (WithMetaData Event) CallStack
+  ProcessT (WithMetaDataT m) Event CallStack
 processGhcStackProfilerData logger infoProvTable =
   construct $ go emptyGhcStackProfilerState
  where
-  go :: GhcStackProfilerState -> PlanT (Is (WithMetaData Event)) CallStack m ()
+  go :: GhcStackProfilerState -> PlanT (Is Event) CallStack (WithMetaDataT m) ()
   go st =
-    await >>= \i -> do
-      case i.value.evSpec of
+    await >>= \ev -> do
+      case ev.evSpec of
         E.UserBinaryMessage{..} -> do
           case GSP.deserializeEventlogMessage (BSL.fromStrict payload) of
             Left errMsg
               | st.warnOnDeserializeError -> do
-                  lift . logWarn logger . T.unlines $
+                  lift . lift . logWarn logger . T.unlines $
                     [ "Could not parse UserBinaryMessage as ghc-stack-profiler message:"
                     , T.pack errMsg
                     , "If other plugins are communicating via binary eventlog messages, this is expected."
@@ -162,8 +162,9 @@ processGhcStackProfilerData logger infoProvTable =
             Right (GSP.CallStackFinal callStackChunk) -> do
               let symbolTableReader = GSP.mkIntMapSymbolTableReader st.symbolTable
               let callStackChunks = NE.reverse (callStackChunk :| st.callStackChunksRev)
-              let !timeUnixNanos = i.timeUnixNano : st.timeUnixNanos
-              callStack <- lift $ decodeCallStack timeUnixNanos symbolTableReader callStackChunks
+              timeUnixNano <- lift (askTimeUnixNano ev)
+              let !timeUnixNanos = timeUnixNano : st.timeUnixNanos
+              callStack <- lift . lift $ decodeCallStack timeUnixNanos symbolTableReader callStackChunks
               unless (V.null callStack.callStack) $ yield callStack
               go
                 st
@@ -171,12 +172,13 @@ processGhcStackProfilerData logger infoProvTable =
                   , timeUnixNanos = []
                   }
             -- If we receive a call-stack chunk, add it to the list of chunks and continue...
-            Right (GSP.CallStackChunk callStackChunk) ->
-              go
-                st
-                  { callStackChunksRev = callStackChunk : st.callStackChunksRev
-                  , timeUnixNanos = i.timeUnixNano : st.timeUnixNanos
-                  }
+            Right (GSP.CallStackChunk callStackChunk) -> do
+              lift (askTimeUnixNano ev) >>= \timeUnixNano ->
+                go
+                  st
+                    { callStackChunksRev = callStackChunk : st.callStackChunksRev
+                    , timeUnixNanos = timeUnixNano : st.timeUnixNanos
+                    }
             -- If we receive a string definition, update the symbol table and continue...
             Right (GSP.StringDef string) -> do
               let !symbolTable' = GSP.insertTextMessage string st.symbolTable
@@ -185,7 +187,7 @@ processGhcStackProfilerData logger infoProvTable =
             Right (GSP.SourceLocationDef sourceLocation) ->
               case GSP.insertSourceLocationMessage sourceLocation st.symbolTable of
                 Left errMsg -> do
-                  lift . logWarn logger . T.unlines $
+                  lift . lift . logWarn logger . T.unlines $
                     [ "Could not decode source location from ghc-stack-profiler message:"
                     , T.pack (displayException errMsg)
                     ]
@@ -310,11 +312,11 @@ processProfSampleCostCentreData ::
   (MonadIO m) =>
   Logger m ->
   DB.Table CostCentreId CostCentre ->
-  ProcessT m (WithMetaData Event) CostCentreStack
+  ProcessT (WithMetaDataT m) Event CostCentreStack
 processProfSampleCostCentreData logger costCentreTable =
   repeatedly $
-    await >>= \i ->
-      case i.value.evSpec of
+    await >>= \ev ->
+      case ev.evSpec of
         E.ProfSampleCostCentre{..} -> do
           -- Look up all cost centre IDs in the cost centre stack.
           let !costCentreIds = CostCentreId <$> V.convert profCcsStack
@@ -326,11 +328,14 @@ processProfSampleCostCentreData logger costCentreTable =
                   logWarn logger . T.pack $
                     "Could not resolve cost centre ID " <> show costCentreId
                 pure $ CostCentreStackFrame costCentreId maybeCostCentre
-          costCentreStack <- V.zipWithM warnIfNotFound costCentreIds maybeCostCentres
+          costCentreStack <- lift $ V.zipWithM warnIfNotFound costCentreIds maybeCostCentres
+
+          -- Get the timestamp
+          timeUnixNano <- lift (askTimeUnixNano ev)
 
           -- Yield the cost centre stack.
           let !capNo = CapNo $ fromIntegral @Word16 @Word32 profCap
-          yield CostCentreStack{timeUnixNano = i.timeUnixNano, ..}
+          yield CostCentreStack{..}
         _otherwise -> pure ()
 
 --------------------------------------------------------------------------------

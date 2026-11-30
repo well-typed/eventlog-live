@@ -27,19 +27,16 @@ module GHC.Eventlog.Live.Machine.Analysis.Capability (
   capabilityUser,
   showCapabilityUser,
   processCapabilityUsageSpans,
-  processCapabilityUsageSpans',
 
   -- ** GC Spans
   GCSpan (..),
   processGCSpans,
-  processGCSpans',
 
   -- ** Mutator Spans
   MutatorSpan (..),
   asMutatorSpans,
   asMutatorSpans',
   processMutatorSpans,
-  processMutatorSpans',
 ) where
 
 import Control.Exception (assert)
@@ -49,16 +46,16 @@ import Data.Char (isSpace)
 import Data.Coerce (coerce)
 import Data.Foldable (for_)
 import Data.Hashable (Hashable)
-import Data.Machine (Is (..), PlanT, ProcessT, asParts, await, construct, mapping, repeatedly, yield, (~>))
+import Data.Machine (Is (..), PlanT, ProcessT, await, construct, mapping, repeatedly, yield, (~>))
 import Data.Machine.Fanout (fanout)
 import Data.Semigroup (Sum (..))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Void (Void)
 import GHC.Eventlog.Live.Logger (Logger, logWarn)
-import GHC.Eventlog.Live.Machine.Analysis.Thread (ThreadState (..), ThreadStateSpan (..), processThreadStateSpans')
+import GHC.Eventlog.Live.Machine.Analysis.Thread (ThreadState (..), ThreadStateSpan (..), processThreadStateSpans)
 import GHC.Eventlog.Live.Machine.Core (deltaToCumulative, liftRouter)
-import GHC.Eventlog.Live.Machine.WithMetaData (WithMetaData (..), setWithMetaData'value)
+import GHC.Eventlog.Live.Machine.WithMetaData (WithMetaDataT, askTimeUnixNano)
 import GHC.Eventlog.Live.Types.Attribute (AttrValue, Attrs, IsAttrValue (..), (~=))
 import GHC.Eventlog.Live.Types.Capability (CapNo (..), evCapNo)
 import GHC.Eventlog.Live.Types.Time (TimeUnixNano)
@@ -161,7 +158,7 @@ that contain the cumulative elapsed time for each category (idle, GC, mutator).
 processCapabilityUsageDuration ::
   forall m.
   (Monad m) =>
-  ProcessT m (WithMetaData CapabilityUsageSpan) (CapabilityUsageDuration TimeUnixNano)
+  ProcessT (WithMetaDataT m) CapabilityUsageSpan (CapabilityUsageDuration TimeUnixNano)
 processCapabilityUsageDuration =
   processCapabilityUsageDuration'Delta
     ~> processCapabilityUsageDuration'DeltaToCumulative
@@ -225,44 +222,44 @@ between.
 processCapabilityUsageDuration'Delta ::
   forall m.
   (Monad m) =>
-  ProcessT m (WithMetaData CapabilityUsageSpan) (CapabilityUsageDuration TimeUnixNano)
+  ProcessT (WithMetaDataT m) CapabilityUsageSpan (CapabilityUsageDuration TimeUnixNano)
 processCapabilityUsageDuration'Delta =
   liftRouter measure spawn
  where
-  measure :: WithMetaData CapabilityUsageSpan -> Maybe CapNo
-  measure = Just . (.value.capNo)
+  measure :: CapabilityUsageSpan -> Maybe CapNo
+  measure = Just . (.capNo)
 
-  spawn :: CapNo -> ProcessT m (WithMetaData CapabilityUsageSpan) (CapabilityUsageDuration TimeUnixNano)
+  spawn :: CapNo -> ProcessT (WithMetaDataT m) CapabilityUsageSpan (CapabilityUsageDuration TimeUnixNano)
   spawn capNo = construct $ go Nothing
    where
     go ::
       Maybe CapabilityUsageSpan ->
-      PlanT (Is (WithMetaData CapabilityUsageSpan)) (CapabilityUsageDuration TimeUnixNano) m Void
-    go mi =
-      await >>= \j -> do
+      PlanT (Is CapabilityUsageSpan) (CapabilityUsageDuration TimeUnixNano) (WithMetaDataT m) Void
+    go mcus =
+      await >>= \cus' -> do
         -- If there is a previous span, and...
-        for_ mi $ \i ->
+        for_ mcus $ \cus ->
           -- ...the end time of the previous span precedes the start time of the current span, then...
-          when (i.endTimeUnixNano < j.value.startTimeUnixNano) $
+          when (cus.endTimeUnixNano < cus'.startTimeUnixNano) $
             -- ...yield an idle duration metric.
             yield
               CapabilityUsageDuration
-                { value = j.value.startTimeUnixNano - i.endTimeUnixNano
-                , timeUnixNano = i.endTimeUnixNano
-                , startTimeUnixNano = j.startTimeUnixNano
+                { value = cus'.startTimeUnixNano - cus.endTimeUnixNano
+                , timeUnixNano = cus.endTimeUnixNano
+                , startTimeUnixNano = cus'.startTimeUnixNano
                 , capNo = capNo
                 , usage = Nothing -- Idle
                 }
         -- Yield a duration metric for the current span.
         yield
           CapabilityUsageDuration
-            { value = duration j.value
-            , timeUnixNano = j.value.startTimeUnixNano
-            , startTimeUnixNano = j.startTimeUnixNano
+            { value = duration cus'
+            , timeUnixNano = cus'.startTimeUnixNano
+            , startTimeUnixNano = cus'.startTimeUnixNano
             , capNo = capNo
-            , usage = Just $! capabilityUser j.value
+            , usage = Just $! capabilityUser cus'
             }
-        go (Just j.value)
+        go (Just cus')
 
 {- |
 The type of process using a capability,
@@ -345,25 +342,8 @@ processCapabilityUsageSpans ::
   forall m.
   (Monad m) =>
   Logger m ->
-  ProcessT m (WithMetaData Event) (WithMetaData CapabilityUsageSpan)
+  ProcessT (WithMetaDataT m) Event CapabilityUsageSpan
 processCapabilityUsageSpans logger =
-  processCapabilityUsageSpans' (.timeUnixNano) (.value) setWithMetaData'value setWithMetaData'value logger
-    ~> mapping (either (fmap Left) (fmap Right))
-
-{- |
-Generalised version of `processCapabilityUsageSpans` that can be adapted to
-work on arbitrary types using a getter and a pair of lenses.
--}
-processCapabilityUsageSpans' ::
-  forall m s t1 t2.
-  (Monad m) =>
-  (s -> TimeUnixNano) ->
-  (s -> Event) ->
-  (s -> GCSpan -> t1) ->
-  (s -> MutatorSpan -> t2) ->
-  Logger m ->
-  ProcessT m s (Either t1 t2)
-processCapabilityUsageSpans' timeUnixNano getEvent setGCSpan setMutatorSpan logger =
   -- NOTE:
   -- Combining this fanout with an `Either` is risky, because it
   -- has the potential to lose information if both `processGCSpans`
@@ -371,9 +351,9 @@ processCapabilityUsageSpans' timeUnixNano getEvent setGCSpan setMutatorSpan logg
   -- However, this shouldn't ever happen, since the two processors
   -- process disjoint sets of events.
   fanout
-    [ processGCSpans' timeUnixNano getEvent setGCSpan logger
+    [ processGCSpans logger
         ~> mapping Left
-    , processMutatorSpans' timeUnixNano getEvent setMutatorSpan logger
+    , processMutatorSpans logger
         ~> mapping Right
     ]
 
@@ -427,32 +407,13 @@ processGCSpans ::
   forall m.
   (Monad m) =>
   Logger m ->
-  ProcessT m (WithMetaData Event) (WithMetaData GCSpan)
-processGCSpans =
-  processGCSpans' (.timeUnixNano) (.value) setWithMetaData'value
-
-{- |
-Generalised version of `processGCSpans` that can be adapted to work on
-arbitrary types using a getter and a lens.
--}
-processGCSpans' ::
-  forall m s t.
-  (Monad m) =>
-  (s -> TimeUnixNano) ->
-  (s -> Event) ->
-  (s -> GCSpan -> t) ->
-  Logger m ->
-  ProcessT m s t
-processGCSpans' timeUnixNano getEvent setGCSpan logger =
+  ProcessT (WithMetaDataT m) Event GCSpan
+processGCSpans logger =
   liftRouter measure spawn
  where
-  getEventTime = (.evTime) . getEvent
-  getEventInfo = (.evSpec) . getEvent
-  getEventCapNo = evCapNo . getEvent
-
-  measure :: s -> Maybe CapNo
-  measure i
-    | accept (getEventInfo i) = getEventCapNo i
+  measure :: Event -> Maybe CapNo
+  measure ev
+    | accept ev.evSpec = evCapNo ev
     | otherwise = Nothing
    where
     accept E.StartGC{} = True
@@ -460,26 +421,26 @@ processGCSpans' timeUnixNano getEvent setGCSpan logger =
     accept _ = False
 
   -- TODO: Rewrite using `MealyT`
-  spawn :: CapNo -> ProcessT m s t
+  spawn :: CapNo -> ProcessT (WithMetaDataT m) Event GCSpan
   spawn capNo = construct $ go Nothing
    where
     -- The "mi" variable tracks the previous event for this capability, which
     -- is either `Nothing` or `Just` a `StartGC` or a `EndGC` event.
-    go :: Maybe s -> PlanT (Is s) t m Void
-    go mi =
-      -- We start by awaiting the next event "j"...
-      await >>= \j -> case getEventInfo j of
+    go :: Maybe Event -> PlanT (Is Event) GCSpan (WithMetaDataT m) Void
+    go mev =
+      -- We start by awaiting the next event ev'...
+      await >>= \ev' -> case ev'.evSpec of
         -- If the next event is a `RunThread` event, and...
-        E.StartGC{} -> case mi of
-          Just i
+        E.StartGC{} -> case mev of
+          Just ev
             -- If the previous event was a `StartGC` event, then...
-            | E.StartGC{} <- getEventInfo i ->
+            | E.StartGC{} <- ev.evSpec ->
                 -- ...continue with the oldest event.
-                go (Just $ minBy getEventTime i j)
+                go (Just $ minBy (.evTime) ev ev')
             -- If the previous event was a `EndGC` event, then...
-            | E.EndGC{} <- getEventInfo i ->
+            | E.EndGC{} <- ev.evSpec ->
                 -- ...continue with the current event.
-                go (Just j)
+                go (Just ev')
             -- If the previous event was any other event, then...
             | otherwise -> do
                 -- ...emit a warning, and...
@@ -488,30 +449,30 @@ processGCSpans' timeUnixNano getEvent setGCSpan logger =
                         printf
                           "Capability %d: Unsupported trace %s --> %s"
                           capNo.value
-                          (showEventInfo (getEventInfo i))
-                          (showEventInfo (getEventInfo j))
-                lift $ logWarn logger $ msg
+                          (showEventInfo ev.evSpec)
+                          (showEventInfo ev'.evSpec)
+                lift . lift $ logWarn logger $ msg
                 -- ...continue with the previous event.
-                go (Just i)
+                go (Just ev)
           -- If there was no previous event, then...
           Nothing ->
             -- ...continue with the current event.
-            go (Just j)
+            go (Just ev')
         -- If the next event is a `StopThread` event...
-        E.EndGC{} -> case mi of
-          Just i
+        E.EndGC{} -> case mev of
+          Just ev
             -- If the previous event was a `StartGC` event, then...
-            | E.StartGC{} <- getEventInfo i
-            , let startTimeUnixNano = timeUnixNano i
-            , let endTimeUnixNano = timeUnixNano j -> do
+            | E.StartGC{} <- ev.evSpec -> do
+                startTimeUnixNano <- lift (askTimeUnixNano ev)
+                endTimeUnixNano <- lift (askTimeUnixNano ev')
                 -- ...yield a GC span, and...
-                yield . setGCSpan j $ GCSpan{..}
+                yield GCSpan{..}
                 -- ...continue with the current event.
-                go (Just j)
+                go (Just ev')
             -- If the previous event was a `EndGC` event, then...
-            | E.EndGC{} <- getEventInfo i ->
+            | E.EndGC{} <- ev.evSpec ->
                 -- ...continue with the oldest event.
-                go (Just $ minBy getEventTime i j)
+                go (Just $ minBy (.evTime) ev ev')
           -- If there was no previous event or it was any other event, then...
           _otherwise -> do
             -- ...emit a warning, and...
@@ -520,13 +481,34 @@ processGCSpans' timeUnixNano getEvent setGCSpan logger =
                     printf
                       "Capability %d: Unsupported trace %s --> %s"
                       capNo.value
-                      (maybe "?" (showEventInfo . getEventInfo) mi)
-                      (showEventInfo (getEventInfo j))
-            lift $ logWarn logger $ msg
+                      (maybe "?" (showEventInfo . (.evSpec)) mev)
+                      (showEventInfo ev'.evSpec)
+            lift . lift $ logWarn logger $ msg
             -- ...continue with the previous event.
-            go mi
+            go mev
         -- If the next event is any other event, ignore it.
-        _otherwise -> go mi
+        _otherwise -> go mev
+
+-- processGCSpans' (.timeUnixNano) (.value) setWithMetaData'value
+
+-- {- |
+-- Generalised version of `processGCSpans` that can be adapted to work on
+-- arbitrary types using a getter and a lens.
+-- -}
+-- processGCSpans' ::
+--   forall m s t.
+--   (Monad m) =>
+--   (s -> TimeUnixNano) ->
+--   (s -> Event) ->
+--   (s -> GCSpan -> t) ->
+--   Logger m ->
+--   ProcessT m s t
+-- processGCSpans' timeUnixNano getEvent setGCSpan logger =
+--   liftRouter measure spawn
+--  where
+--   getEventTime = (.evTime) . getEvent
+--   getEventInfo = (.evSpec) . getEvent
+--   getEventCapNo = evCapNo . getEvent
 
 -------------------------------------------------------------------------------
 -- Mutator spans
@@ -591,28 +573,8 @@ processMutatorSpans ::
   forall m.
   (Monad m) =>
   Logger m ->
-  ProcessT m (WithMetaData Event) (WithMetaData MutatorSpan)
-processMutatorSpans =
-  processMutatorSpans' (.timeUnixNano) (.value) setWithMetaData'value
-
-{- |
-Generalised version of `processMutatorSpans` that can be adapted to work on
-arbitrary types using a getter and a lens.
--}
-processMutatorSpans' ::
-  forall m s t.
-  (Monad m) =>
-  (s -> TimeUnixNano) ->
-  (s -> Event) ->
-  (s -> MutatorSpan -> t) ->
-  Logger m ->
-  ProcessT m s t
-processMutatorSpans' timeUnixNano getEvent setMutatorSpan logger =
-  processThreadStateSpans' timeUnixNano getEvent setThreadStateSpan logger ~> asParts
- where
-  setThreadStateSpan :: s -> ThreadStateSpan -> Maybe t
-  setThreadStateSpan s threadStateSpan =
-    setMutatorSpan s <$> threadStateSpanToMutatorSpan threadStateSpan
+  ProcessT (WithMetaDataT m) Event MutatorSpan
+processMutatorSpans logger = processThreadStateSpans logger ~> asMutatorSpans
 
 {- |
 This machine converts any `Running` t`ThreadStateSpan` to a t`MutatorSpan`.
