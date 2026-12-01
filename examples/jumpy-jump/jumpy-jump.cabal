@@ -17,17 +17,17 @@ flag use-ghc-stack-profiler
   default: False
   manual: True
 
+flag use-c-main
+  description: Use C main
+  default: False
+  manual: True
+
 executable jumpy-jump
   main-is: Main.hs
   hs-source-dirs: app
   default-language: Haskell2010
   default-extensions: TypeApplications
-  ghc-options:
-    -threaded
-    -rtsopts
-    -finfo-table-map
-    -fdistinct-constructor-tables
-
+  ghc-options: -threaded
   build-depends:
     base >=4.14 && <5,
     eventlog-socket >=0.1.2 && <0.2,
@@ -36,6 +36,15 @@ executable jumpy-jump
   if flag(use-ghc-stack-profiler)
     build-depends: ghc-stack-profiler ==0.5.0.0
     cpp-options: -DJUMPY_JUMP_USE_GHC_STACK_PROFILER
+    ghc-options:
+      -finfo-table-map
+      -fdistinct-constructor-tables
+
+  if flag(use-c-main)
+    ghc-options: -no-hs-main
+    c-sources: cbits/main.c
+  else
+    ghc-options: -rtsopts
 
   if impl(ghc <9.4)
     ghc-options: -eventlog
