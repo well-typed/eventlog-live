@@ -1,3 +1,5 @@
+{-# LANGUAGE OverloadedStrings #-}
+
 {- |
 Module      : GHC.Eventlog.Live.Machine.WithMetaData
 Description : Machines for processing eventlog data.
@@ -18,14 +20,18 @@ module GHC.Eventlog.Live.Machine.WithMetaData (
 ) where
 
 import Control.Applicative (Alternative (..), asum)
+import Control.Monad (unless)
 import Control.Monad.IO.Class (MonadIO)
 import Control.Monad.Trans.Class (MonadTrans (..))
 import Control.Monad.Trans.Reader (ReaderT (..), ask)
-import Data.Functor ((<&>))
+import Data.Foldable (for_)
 import Data.Machine (Is, ProcessT, await, fitM, prepended, preplan, (~>))
 import Data.Machine.Plan (PlanT)
+import Data.Maybe (isNothing)
 import Data.Text (Text)
+import Data.Text qualified as T
 import Data.Word (Word64)
+import GHC.Eventlog.Live.Logger (Logger, logDebug, logWarn)
 import GHC.Eventlog.Live.Types.HeapProfBreakdown (HeapProfBreakdown, findHeapProfBreakdown)
 import GHC.Eventlog.Live.Types.Time (TimeUnixNano)
 import GHC.RTS.Events (Event (..), EventInfo, PID)
@@ -53,7 +59,7 @@ data MetaData = MetaData
   -- ^ The program's environment.
   , rtsIdentifier :: !Text
   -- ^ The identifier for the runtime system.
-  , heapInfo :: !HeapInfo
+  , heapInfo :: !(Maybe HeapInfo)
   -- ^ The heap information.
   , heapProfInfo :: !(Maybe HeapProfInfo)
   -- ^ The heap profile information.
@@ -64,8 +70,12 @@ data MetaData = MetaData
 {- |
 Gathers `MetaData` and yields a `MetaData` record and a buffer of events, then stops.
 -}
-getMetaData :: (i -> Maybe Event) -> PlanT (Is i) x m (MetaData, [i])
-getMetaData getEvent = start mempty []
+getMetaData ::
+  (Monad m) =>
+  Logger m ->
+  (i -> Maybe Event) ->
+  PlanT (Is i) x m (MetaData, [i])
+getMetaData logger getEvent = start mempty []
  where
   start partial buffer =
     await >>= \i -> case E.evSpec <$> getEvent i of
@@ -101,13 +111,22 @@ getMetaData getEvent = start mempty []
         -- ...and combine it with the buffered partial metadata...
         start (partial <> wallClockTime) buffer
       maybeEventInfo
-        | -- If the event is some non-init event and the metadata is complete...
+        | -- If the input is some non-init event and the metadata is complete...
           maybe False (not . isInit) maybeEventInfo
         , Just metadata <- toMetaData partial -> do
             -- ...yield all the buffered events...[
             pure (metadata, reverse buffer)
         | -- Otherwise, the metadata is incomplete, so...
-          otherwise ->
+          otherwise -> do
+            -- ...if the input is some non-init event, worry about it...
+            for_ maybeEventInfo $ \ev ->
+              unless (isInit ev) . lift . logWarn logger $ do
+                let required = "[" <> T.intercalate ", " (missingRequired partial) <> "]"
+                let optional = "[" <> T.intercalate ", " (missingOptional partial) <> "]"
+                mconcat
+                  [ "Received non-init event prior to required init event(s) " <> required
+                  , " and optional init events " <> optional <> ": " <> T.show ev
+                  ]
             -- ...buffer the input and wait for the missing init event...
             start partial (i : buffer)
 
@@ -144,18 +163,18 @@ getTimeUnixNano meta ev = meta.startTimeUnixNano + ev.evTime
 -}
 runWithMetaDataM ::
   (Monad m) =>
+  Logger m ->
   (i -> Maybe Event) ->
   ProcessT (WithMetaDataT m) i o ->
   ProcessT m i o
-runWithMetaDataM getEvent processor =
+runWithMetaDataM logger getEvent processor =
   preplan $
-    getMetaData getEvent <&> \(metadata, buffer) ->
-      prepended buffer
-        ~> fitM (\action -> runReaderT action.runWithMetaDataT metadata) processor
-
--- preplan $
---   getMetaData <&> \(metadata, buffer) ->
---     prepended buffer ~> fitM (\action -> runReaderT action.runWithMetaDataT metadata) proc
+    getMetaData logger getEvent >>= \(metadata, buffer) -> do
+      lift . logDebug logger $
+        "Got metadata " <> T.show metadata <> "; buffered " <> T.show (length buffer) <> "."
+      pure $
+        prepended buffer
+          ~> fitM (\action -> runReaderT action.runWithMetaDataT metadata) processor
 
 --------------------------------------------------------------------------------
 -- Init Events
@@ -280,7 +299,7 @@ toMetaData PartialMetaData{..} = do
   programArgs <- maybeProgramArgs
   let programEnv = maybeProgramEnv
   rtsIdentifier <- maybeRtsIdentifier
-  heapInfo <- maybeHeapInfo
+  let heapInfo = maybeHeapInfo
   let heapProfInfo = maybeHeapProfInfo
   let inferredHeapProfBreakdown =
         asum
@@ -293,3 +312,21 @@ toMetaData PartialMetaData{..} = do
             findHeapProfBreakdown programArgs
           ]
   pure MetaData{..}
+
+missingRequired :: PartialMetaData -> [Text]
+missingRequired PartialMetaData{..} =
+  concat
+    [ ["WallClockTime" | isNothing maybeStartTimeUnixNano]
+    , ["OsProcessPid" | isNothing maybeProcessId]
+    , ["ProgramArgs" | isNothing maybeProgramArgs]
+    , ["RtsIdentifier" | isNothing maybeRtsIdentifier]
+    ]
+
+missingOptional :: PartialMetaData -> [Text]
+missingOptional PartialMetaData{..} =
+  concat
+    [ ["OsProcessParentPid" | isNothing maybeParentProcessId]
+    , ["ProgramEnv" | isNothing maybeProgramEnv]
+    , ["HeapInfoGHC" | isNothing maybeHeapInfo]
+    , ["HeapProfBegin" | isNothing maybeHeapProfInfo]
+    ]
