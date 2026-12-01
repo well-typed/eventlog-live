@@ -326,7 +326,7 @@ processProfSampleCostCentreData logger costCentreTable =
           let warnIfNotFound costCentreId maybeCostCentre = do
                 lift . when (isNothing maybeCostCentre) $ do
                   logWarn logger . T.pack $
-                    "Could not resolve cost centre ID " <> show costCentreId
+                    "Could not resolve cost centre ID " <> show costCentreId <> " (" <> show costCentreId.value <> ")"
                 pure $ CostCentreStackFrame costCentreId maybeCostCentre
           costCentreStack <- lift $ V.zipWithM warnIfNotFound costCentreIds maybeCostCentres
 
