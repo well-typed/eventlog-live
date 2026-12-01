@@ -109,7 +109,7 @@ test_oddball_HasUserMarker'Summing =
 test_jumpyJump_HasCostCentreProfile :: (HasLogger) => EventlogSocketAddr -> ProgramTest
 test_jumpyJump_HasCostCentreProfile =
   let jumpyJump =
-        (buildProgramWith "jumpy-jump" ["-f-use-ghc-stack-profiler", "--enable-profiling"])
+        (buildProgramWith "jumpy-jump" ["-f-use-ghc-stack-profiler", "-f+use-c-main", "--enable-profiling"])
           { rtsopts = ["-l", "-p", "--eventlog-flush-interval=1"]
           }
       options =
