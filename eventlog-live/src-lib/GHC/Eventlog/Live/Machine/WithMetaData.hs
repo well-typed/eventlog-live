@@ -33,9 +33,9 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word64)
 import GHC.Eventlog.Live.Logger (Logger, logDebug, logWarn)
-import GHC.Eventlog.Live.Options.RtsOpts (RtsOpts, parseRtsOpts)
+import GHC.Eventlog.Live.Options.RtsOpts (RtsOpts (..), parseRtsOpts)
 import GHC.Eventlog.Live.Types.Attribute ((~=))
-import GHC.Eventlog.Live.Types.HeapProfBreakdown (HeapProfBreakdown, findHeapProfBreakdown)
+import GHC.Eventlog.Live.Types.HeapProfBreakdown (HeapProfBreakdown)
 import GHC.Eventlog.Live.Types.Resource (Resource (..))
 import GHC.Eventlog.Live.Types.Time (TimeUnixNano)
 import GHC.IsList (IsList (..))
@@ -337,7 +337,7 @@ inferHeapProfBreakdown MetaData{..} =
       (.heapProfBreakdown) <$> heapProfInfo
     , -- Use the explict -h argument passed to the RTS. This won't work
       -- if the -h argument is compiled into the binary.
-      findHeapProfBreakdown programArgs
+      inferredRtsOpts.heapProfBreakdown
     ]
 
 {- |
