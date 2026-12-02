@@ -113,7 +113,7 @@ main =
 
       -- Read the configuration file and add derived settings.
       fullConfig <-
-        C.toFullConfig eventlogFlushIntervalS
+        C.toFullConfig eventlogFlushIntervalS eventlogFlushIntervalLeniency
           <$> maybe (pure def) readConfigFile maybeConfigFile
       logDebug logger $
         "Batch interval is " <> T.pack (show fullConfig.batchIntervalMs) <> "ms"

@@ -11,6 +11,7 @@ module GHC.Eventlog.Live.Options (
   heapProfBreakdownParser,
   eventlogLogFileParser,
   eventlogFlushIntervalSParser,
+  eventlogFlushIntervalLeniencyParser,
   verbosityParser,
 ) where
 
@@ -162,6 +163,24 @@ The default interval in which the eventlog is flushed in seconds.
 -}
 defaultEventlogFlushIntervalS :: Double
 defaultEventlogFlushIntervalS = 1
+
+{- |
+Parser for the eventlog flush interval leniency multiplier.
+-}
+eventlogFlushIntervalLeniencyParser :: O.Parser Double
+eventlogFlushIntervalLeniencyParser =
+  O.option O.auto . mconcat $
+    [ O.long "eventlog-flush-interval-leniency"
+    , O.metavar "MULTIPLIER"
+    , O.helpDoc . Just . OP.vcat . fmap OP.pretty $
+        [ "Multiplier for the --eventlog-flush-interval."
+        , "Provides some leniency to avoid out-of-order events."
+        ]
+    , O.value defaultEventlogFlushIntervalLeniency
+    ]
+
+defaultEventlogFlushIntervalLeniency :: Double
+defaultEventlogFlushIntervalLeniency = 1.5
 
 --------------------------------------------------------------------------------
 -- Verbosity
