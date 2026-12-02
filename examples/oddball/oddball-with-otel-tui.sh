@@ -52,7 +52,6 @@ EVENTLOG_LIVE_CMD="
 trap 'screen -X quit' EXIT INT &&                        \
   echo 'Start eventlog-live (for oddball)' &&       \
     OTEL_LOG_LEVEL='debug'                               \
-    OTEL_SERVICE_NAME='oddball'                          \
     OTEL_EXPORTER_OTLP_PROTOCOL='http/protobuf'          \
     OTEL_EXPORTER_OTLP_ENDPOINT='http://localhost:54318' \
     ${EVENTLOG_LIVE_BIN}                            \

@@ -12,8 +12,6 @@ export GHC_EVENTLOG_WAIT="true"
 
 # Configure OpenTelemetry exporter
 export OTEL_LOG_LEVEL="debug"
-export OTEL_SERVICE_NAME="oddball"
-export OTEL_RESOURCE_ATTRIBUTES="service.instance.id=$(uuidgen)"
 
 # Build oddball
 ODDBALL_BIN=$(cabal_list_bin oddball --constraint=eventlog-socket+control)
