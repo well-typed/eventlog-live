@@ -158,6 +158,7 @@ library
     GHC.Eventlog.Live.Machine.Validate
     GHC.Eventlog.Live.Machine.WithMetaData
     GHC.Eventlog.Live.Options
+    GHC.Eventlog.Live.Options.RtsOpts
     GHC.Eventlog.Live.Processor
     GHC.Eventlog.Live.Processor.Core
     GHC.Eventlog.Live.Source
