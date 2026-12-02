@@ -7,6 +7,9 @@
 
 - Generate _Service Instance ID_ via `uuid` package, if missing.
 
+- Add default eventlog flush interval multiplier and allow customisation
+  via `--eventlog-flush-interval-leniency`.
+
 ### 0.11.0.0
 
 - Add support for local viewer with `--viewer`.
