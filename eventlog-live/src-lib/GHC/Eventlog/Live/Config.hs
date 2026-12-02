@@ -149,14 +149,17 @@ Create a full configuration.
 toFullConfig ::
   -- | The @--eventlog-flush-interval@ in seconds.
   Double ->
+  -- | The @--eventlog-flush-interval-leniency@ multiplier.
+  Double ->
   -- | The user configuration.
   Config ->
   FullConfig
-toFullConfig eventlogFlushIntervalS config =
+toFullConfig eventlogFlushIntervalS eventlogFlushIntervalLeniency config =
   FullConfig{..}
  where
-  batchIntervalMs = toBatchIntervalMs eventlogFlushIntervalS config
-  eventlogFlushIntervalX = toBatches batchIntervalMs eventlogFlushIntervalS
+  eventlogFlushIntervalWithLeniencyS = eventlogFlushIntervalS * eventlogFlushIntervalLeniency
+  batchIntervalMs = toBatchIntervalMs eventlogFlushIntervalWithLeniencyS config
+  eventlogFlushIntervalX = toBatches batchIntervalMs eventlogFlushIntervalWithLeniencyS
 
 -------------------------------------------------------------------------------
 -- Default Instances
