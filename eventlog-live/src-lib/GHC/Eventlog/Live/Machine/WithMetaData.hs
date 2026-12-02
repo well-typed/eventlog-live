@@ -25,6 +25,7 @@ import Control.Monad.IO.Class (MonadIO)
 import Control.Monad.Trans.Class (MonadTrans (..))
 import Control.Monad.Trans.Reader (ReaderT (..), ask)
 import Data.Foldable (for_)
+import Data.List qualified as L
 import Data.Machine (Is, ProcessT, await, fitM, prepended, preplan, (~>))
 import Data.Machine.Plan (PlanT)
 import Data.Maybe (isNothing)
@@ -32,10 +33,14 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word64)
 import GHC.Eventlog.Live.Logger (Logger, logDebug, logWarn)
+import GHC.Eventlog.Live.Types.Attribute ((~=))
 import GHC.Eventlog.Live.Types.HeapProfBreakdown (HeapProfBreakdown, findHeapProfBreakdown)
+import GHC.Eventlog.Live.Types.Resource (Resource (..))
 import GHC.Eventlog.Live.Types.Time (TimeUnixNano)
+import GHC.IsList (IsList (..))
 import GHC.RTS.Events (Event (..), EventInfo, PID)
 import GHC.RTS.Events qualified as E
+import System.FilePath (splitPath)
 
 -------------------------------------------------------------------------------
 -- Start time
@@ -63,7 +68,10 @@ data MetaData = MetaData
   -- ^ The heap information.
   , heapProfInfo :: !(Maybe HeapProfInfo)
   -- ^ The heap profile information.
-  , inferredHeapProfBreakdown :: !(Maybe HeapProfBreakdown)
+  , inferredHeapProfBreakdown :: Maybe HeapProfBreakdown
+  -- ^ The inferred heap profile breakdown.
+  , inferredResource :: Resource
+  -- ^ The inferred program resource.
   }
   deriving (Show)
 
@@ -301,17 +309,46 @@ toMetaData PartialMetaData{..} = do
   rtsIdentifier <- maybeRtsIdentifier
   let heapInfo = maybeHeapInfo
   let heapProfInfo = maybeHeapProfInfo
-  let inferredHeapProfBreakdown =
-        asum
-          [ -- Use the HeapProfBreakdown provided by the HeapProfBegin event.
-            -- This event was not emitted as an init event prior to GHC 9.14,
-            -- so its unreliable, but it's the preferred source of truth.
-            (.heapProfBreakdown) <$> maybeHeapProfInfo
-          , -- Use the explict -h argument passed to the RTS. This won't work
-            -- if the -h argument is compiled into the binary.
-            findHeapProfBreakdown programArgs
-          ]
-  pure MetaData{..}
+  let baseMetaData =
+        MetaData
+          { inferredHeapProfBreakdown = undefined
+          , inferredResource = undefined
+          , ..
+          }
+  pure
+    baseMetaData
+      { inferredHeapProfBreakdown = inferHeapProfBreakdown baseMetaData
+      , inferredResource = inferResource baseMetaData
+      }
+
+{- |
+Infer the program heap profile breakdown from the collected metadata.
+-}
+inferHeapProfBreakdown :: MetaData -> Maybe HeapProfBreakdown
+inferHeapProfBreakdown MetaData{..} =
+  asum
+    [ -- Use the HeapProfBreakdown provided by the HeapProfBegin event.
+      -- This event was not emitted as an init event prior to GHC 9.14,
+      -- so its unreliable, but it's the preferred source of truth.
+      (.heapProfBreakdown) <$> heapProfInfo
+    , -- Use the explict -h argument passed to the RTS. This won't work
+      -- if the -h argument is compiled into the binary.
+      findHeapProfBreakdown programArgs
+    ]
+
+{- |
+Infer the program resource from the collected metadata.
+-}
+inferResource :: MetaData -> Resource
+inferResource MetaData{..} =
+  Resource . fromList $
+    [ "service.name" ~= name
+    ]
+ where
+  name = do
+    (path, _args) <- L.uncons programArgs
+    (_directories, fileName) <- L.unsnoc (splitPath $ T.unpack path)
+    pure fileName
 
 missingRequired :: PartialMetaData -> [Text]
 missingRequired PartialMetaData{..} =
