@@ -9,8 +9,6 @@ export GHC_EVENTLOG_UNIX_PATH="/tmp/jumpy-jump-eventlog.sock"
 
 # Configure OpenTelemetry exporter
 export OTEL_LOG_LEVEL="debug"
-export OTEL_SERVICE_NAME="jumpy-jump"
-export OTEL_RESOURCE_ATTRIBUTES="service.instance.id=$(uuidgen)"
 export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
 
 # Configure the OTLP exporter endpoint from the .env file
