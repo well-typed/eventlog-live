@@ -33,6 +33,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word64)
 import GHC.Eventlog.Live.Logger (Logger, logDebug, logWarn)
+import GHC.Eventlog.Live.Options.RtsOpts (RtsOpts, parseRtsOpts)
 import GHC.Eventlog.Live.Types.Attribute ((~=))
 import GHC.Eventlog.Live.Types.HeapProfBreakdown (HeapProfBreakdown, findHeapProfBreakdown)
 import GHC.Eventlog.Live.Types.Resource (Resource (..))
@@ -72,6 +73,8 @@ data MetaData = MetaData
   -- ^ The inferred heap profile breakdown.
   , inferredResource :: Resource
   -- ^ The inferred program resource.
+  , inferredRtsOpts :: RtsOpts
+  -- ^ The inferred RTS options.
   }
   deriving (Show)
 
@@ -313,6 +316,7 @@ toMetaData PartialMetaData{..} = do
         MetaData
           { inferredHeapProfBreakdown = undefined
           , inferredResource = undefined
+          , inferredRtsOpts = parseRtsOpts programArgs
           , ..
           }
   pure
