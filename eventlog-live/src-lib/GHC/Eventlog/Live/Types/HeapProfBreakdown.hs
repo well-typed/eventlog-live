@@ -10,12 +10,8 @@ module GHC.Eventlog.Live.Types.HeapProfBreakdown (
   HeapProfBreakdown (..),
   heapProfBreakdownEitherReader,
   heapProfBreakdownShow,
-  findHeapProfBreakdown,
 ) where
 
-import Data.Maybe (listToMaybe, mapMaybe)
-import Data.Text (Text)
-import Data.Text qualified as T
 import GHC.RTS.Events (HeapProfBreakdown (..))
 
 {- |
@@ -70,24 +66,3 @@ heapProfBreakdownShow =
     HeapProfBreakdownRetainer -> "r"
     HeapProfBreakdownBiography -> "b"
     HeapProfBreakdownInfoTable -> "i"
-
-{- |
-Determine the `HeapProfBreakdown` from the list of program arguments.
-
-__Warning__: This scan is not fully correct. It merely scans for the presence
-of arguments that, as a whole, parse with `heapProfBreakdownEitherReader`.
-It does not handle @-with-rtsopts@ and does not restrict its search to those
-arguments between @+RTS@ and @-RTS@ tags.
--}
-findHeapProfBreakdown :: [Text] -> Maybe HeapProfBreakdown
-findHeapProfBreakdown = listToMaybe . mapMaybe parseHeapProfBreakdown
- where
-  parseHeapProfBreakdown :: Text -> Maybe HeapProfBreakdown
-  parseHeapProfBreakdown arg
-    | "-h" `T.isPrefixOf` arg =
-        either (const Nothing) Just
-          . heapProfBreakdownEitherReader
-          . T.unpack
-          . T.drop 2
-          $ arg
-    | otherwise = Nothing
