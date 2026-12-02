@@ -12,10 +12,9 @@ module GHC.Eventlog.Live.Processor.Threads (
 where
 
 import Control.Monad.IO.Class (MonadIO (..))
-import Control.Monad.Trans.Class (MonadTrans (..))
 import Data.DList (DList)
 import Data.DList qualified as D
-import Data.Machine (ProcessT, asParts, fitM, mapping, (~>))
+import Data.Machine (ProcessT, asParts, mapping, (~>))
 import Data.Machine.Fanout (fanout)
 import Data.Proxy (Proxy (..))
 import GHC.Eventlog.Live.Config (FullConfig (..))
@@ -48,7 +47,7 @@ processThreadEvents logger fullConfig =
     M.sortByTicks (.evTime) fullConfig.eventlogFlushIntervalX
       ~> M.liftTick
         ( fanout
-            [ fitM lift (validateOrder logger (.evTime))
+            [ validateOrder logger (.evTime) fullConfig
             , runIf (shouldComputeCapabilityUsageSpan fullConfig) $
                 M.processGCSpans logger
                   ~> mapping (D.singleton . A)
