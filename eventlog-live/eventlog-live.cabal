@@ -166,9 +166,11 @@ library
     GHC.Eventlog.Live.Types.Capability
     GHC.Eventlog.Live.Types.Group
     GHC.Eventlog.Live.Types.HeapProfBreakdown
+    GHC.Eventlog.Live.Types.InstrumentationScope
     GHC.Eventlog.Live.Types.Logs
     GHC.Eventlog.Live.Types.Metrics
     GHC.Eventlog.Live.Types.Profiles
+    GHC.Eventlog.Live.Types.Resource
     GHC.Eventlog.Live.Types.Severity
     GHC.Eventlog.Live.Types.Thread
     GHC.Eventlog.Live.Types.Time
@@ -212,6 +214,7 @@ library
     text >=1.2 && <2.2,
     transformers >=0.2 && <0.7,
     unordered-containers >=0.2.20 && <0.3,
+    uuid >=1.3 && <1.4,
     vector >=0.12.2 && <0.14,
     yamlet >=1 && <1.1,
 

@@ -44,7 +44,7 @@ import GHC.Eventlog.Live.Processor (processEventlogTelemetry, processInternalTel
 import GHC.Eventlog.Live.Source (runWithEventlogSourceHandle, withEventlogSourceHandle)
 import GHC.Eventlog.Live.Types.Attribute (AttrValue (..), (~=))
 import GHC.Eventlog.Live.Types.InstrumentationScope (InstrumentationScope (..))
-import GHC.Eventlog.Live.Types.Resource (Resource (..))
+import GHC.Eventlog.Live.Types.Resource (Resource (..), withInstanceId)
 import GHC.Eventlog.Socket.Compat (startMyEventlogSocket)
 import GHC.IsList (IsList (..))
 import GHC.RTS.Events (Event (..))
@@ -126,13 +126,13 @@ main =
               (.serviceName) =<< maybeResourceAttributes
 
       -- Create a resource to represent the monitored process.
-      let eventlogResource :: Resource
-          eventlogResource =
-            Resource
-              { attrs =
-                  fromList $
-                    uncurry (~=) <$> maybe [] (.attributes) maybeResourceAttributes
-              }
+      eventlogResource <-
+        withInstanceId
+          Resource
+            { attrs =
+                fromList $
+                  uncurry (~=) <$> maybe [] (.attributes) maybeResourceAttributes
+            }
 
       -- Create machine to process eventlog into export requests.
       let eventlogProcessor ccdb ipedb =
