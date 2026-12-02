@@ -1,7 +1,11 @@
-### 0.11.0.1
+### 0.11.1.0
 
 - Switch from HsYaml to yamlet for configuration file parsing.
   See: https://github.com/haskell-hvr/HsYAML/issues/59#issuecomment-7097731694
+
+- Infer _Service Name_ from executable name via `PROGRAM_ARGS` event.
+
+- Generate _Service Instance ID_ via `uuid` package, if missing.
 
 ### 0.11.0.0
 
