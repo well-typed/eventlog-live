@@ -217,7 +217,9 @@ Let's briefly discuss what this script does:
   As a rule of thumb:
   - If you pass `--eventlog-flush-interval=N` to your application, it synchronises all threads every `N` seconds.
 
-  - If you pass `--eventlog-flush-interval=N` to Eventlog Live, your telemetry data is delayed by at least `2N` seconds, more if you configure longer aggregation or export intervals.
+  - If you pass `--eventlog-flush-interval=N` to Eventlog Live, your telemetry data is delayed by at least `3N` seconds, more if you configure longer aggregation or export intervals.
+
+    By default, Eventlog Live applies a 1.5x multiplier to the value passed via `--eventlog-flush-interval=N`. This avoids most out-of-order events. You can customise this multiplier via `--eventlog-flush-interval-leniency=M`.
 
   Usually, you want to pass the same value to both your application and Eventlog Live. However, there is no harm in passing Eventlog Live a higher value and, if you are seeing many out-of-order event warnings, doing so may solve that.
 
