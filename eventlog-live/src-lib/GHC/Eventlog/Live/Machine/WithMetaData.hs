@@ -113,7 +113,7 @@ getMetaData logger getEvent = start mempty []
       maybeEventInfo
         | -- If the input is some non-init event and the metadata is complete...
           maybe False (not . isInit) maybeEventInfo
-        , Just metadata <- toMetaData partial -> do
+        , Just metadata <- toMetaData partial ->
             -- ...yield all the buffered events...[
             pure (metadata, reverse buffer)
         | -- Otherwise, the metadata is incomplete, so...
@@ -171,7 +171,7 @@ runWithMetaDataM logger getEvent processor =
   preplan $
     getMetaData logger getEvent >>= \(metadata, buffer) -> do
       lift . logDebug logger $
-        "Got metadata " <> T.show metadata <> "; buffered " <> T.show (length buffer) <> "."
+        "Collected program metadata " <> T.show metadata <> "; buffered " <> T.show (length buffer) <> " non-init events."
       pure $
         prepended buffer
           ~> fitM (\action -> runReaderT action.runWithMetaDataT metadata) processor
