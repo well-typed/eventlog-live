@@ -41,7 +41,6 @@ mkfifo "$EVENTLOG_LIVE_FOR_ITSELF_FIFO" || exit
 # shellcheck disable=SC2089
 ODDBALL_CMD="
 echo 'Start oddball' && \
-	OTEL_SERVICE_NAME='oddball' \
 	${ODDBALL_BIN} \
 		+RTS \
 		-l \
