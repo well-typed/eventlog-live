@@ -78,7 +78,7 @@ validateOrder logger timestamp = construct $ go Nothing
                     "Encountered two out-of-order inputs.\n\
                     \Did you pass --eventlog-flush-interval=SECONDS to the GHC RTS?\n\
                     \Did you pass the same flag to this program?"
-              lift $ logError logger $ T.pack msg1
+              lift $ logWarn logger $ T.pack msg1
               let msg2 =
                     printf
                       "Out-of-order inputs:\n\
