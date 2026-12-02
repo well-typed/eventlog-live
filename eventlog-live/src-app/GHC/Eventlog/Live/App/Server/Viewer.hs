@@ -27,10 +27,12 @@ import GHC.Eventlog.Live.App.Server.Viewer.AlignedData qualified as AD
 import GHC.Eventlog.Live.App.Server.Viewer.Embedded (mkEmbedded)
 import GHC.Eventlog.Live.Logger (Logger, logDebug, logException, logInfo, logTrace)
 import GHC.Eventlog.Live.Machine.Core (Tick (..))
-import GHC.Eventlog.Live.Processor (ExportRequest (..), InstrumentationScope, Resource, toSomeMetrics)
+import GHC.Eventlog.Live.Processor (ExportRequest (..), toSomeMetrics)
 import GHC.Eventlog.Live.Types.Attribute ((~=))
+import GHC.Eventlog.Live.Types.InstrumentationScope (InstrumentationScope)
 import GHC.Eventlog.Live.Types.Metrics (KnownMetric (..), Metric, SomeMetrics, getMetrics)
 import GHC.Eventlog.Live.Types.Metrics qualified as M
+import GHC.Eventlog.Live.Types.Resource (Resource (..))
 import GHC.TypeLits (symbolVal)
 import Network.HTTP.Media (MediaType, (//), (/:))
 import Network.Wai (Application)

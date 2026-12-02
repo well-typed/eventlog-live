@@ -198,6 +198,7 @@ library
     data-default >=0.2 && <0.9,
     dlist >=1.0 && <1.1,
     file-embed >=0.0.16 && <0.1,
+    filepath >=1.1.0.0 && <1.6,
     ghc-events >=0.20 && <0.21,
     ghc-stack-profiler-core ==0.5.0.0,
     hashable >=1.4 && <1.6,

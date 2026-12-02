@@ -1,14 +1,12 @@
 {-# LANGUAGE OverloadedStrings #-}
 
 module GHC.Eventlog.Live.Processor (
-  Resource (..),
   Telemetry (..),
   toSomeLogs,
   toSomeMetrics,
   toSomeSamples,
   toSomeSpans,
   ExportRequest (..),
-  InstrumentationScope (..),
   processEventlogTelemetry,
   processInternalTelemetry,
 ) where
@@ -16,16 +14,14 @@ module GHC.Eventlog.Live.Processor (
 import Data.Aeson.Types (Encoding, KeyValue (..), ToJSON (..), Value (..), pairs)
 import Data.Coerce (coerce)
 import Data.DList qualified as D
-import Data.Machine (ProcessT, asParts, mapping, (~>))
+import Data.Machine (ProcessT, asParts, mapping, traversing, (~>))
 import Data.Monoid (Sum (..))
 import Data.Proxy (Proxy (..))
-import Data.Text (Text)
-import Data.Version (Version)
 import GHC.Eventlog.Live.Config (FullConfig (..))
 import GHC.Eventlog.Live.Logger (ExportResult (..), InternalMetric (..), InternalTelemetry (..), Logger, Scoped (..))
 import GHC.Eventlog.Live.Machine.Core (Tick, deltaToCumulative)
 import GHC.Eventlog.Live.Machine.Core qualified as M
-import GHC.Eventlog.Live.Machine.WithMetaData (WithMetaDataT)
+import GHC.Eventlog.Live.Machine.WithMetaData (MetaData (..), WithMetaDataT, askMetaData)
 import GHC.Eventlog.Live.Processor.Core.Logs qualified as CL
 import GHC.Eventlog.Live.Processor.Core.Metrics (MetricProcessors (..), select)
 import GHC.Eventlog.Live.Processor.Core.Metrics qualified as CM
@@ -33,37 +29,17 @@ import GHC.Eventlog.Live.Processor.Heap (processHeapEvents)
 import GHC.Eventlog.Live.Processor.Logs (processLogEvents)
 import GHC.Eventlog.Live.Processor.Profiles (processProfileEvents)
 import GHC.Eventlog.Live.Processor.Threads (processThreadEvents)
-import GHC.Eventlog.Live.Types.Attribute (Attrs, IsAttrValue (toAttrValue))
+import GHC.Eventlog.Live.Types.InstrumentationScope (InstrumentationScope)
 import GHC.Eventlog.Live.Types.Logs (LogRecord (..), SomeLogs)
 import GHC.Eventlog.Live.Types.Metrics (Metric, SomeMetrics)
 import GHC.Eventlog.Live.Types.Profiles (SomeSamples)
+import GHC.Eventlog.Live.Types.Resource (Resource)
 import GHC.Eventlog.Live.Types.Traces (SomeSpans)
+import GHC.Exts (IsList (..))
 import GHC.RTS.Events (Event (..), HeapProfBreakdown)
 import IpeDB.Database qualified as DB
 import IpeDB.Types.CostCentre qualified as CC
 import IpeDB.Types.InfoProv qualified as IP
-
-newtype Resource
-  = Resource {attrs :: Attrs}
-  deriving newtype (ToJSON)
-
-data InstrumentationScope
-  = InstrumentationScope {name :: Text, version :: Version}
-
-instance ToJSON InstrumentationScope where
-  toJSON :: InstrumentationScope -> Value
-  toJSON = Object . instrumentationScopeToKV
-
-  toEncoding :: InstrumentationScope -> Encoding
-  toEncoding = pairs . instrumentationScopeToKV
-
-instrumentationScopeToKV :: (KeyValue e kv, Monoid kv) => InstrumentationScope -> kv
-instrumentationScopeToKV s =
-  mconcat
-    [ "name" .= s.name
-    , "version" .= toAttrValue s.version
-    ]
-{-# INLINE instrumentationScopeToKV #-}
 
 data Telemetry
   = Telemetry'Logs SomeLogs
@@ -145,7 +121,16 @@ processEventlogTelemetry logger fullConfig resource scope maybeHeapProfBreakdown
       processProfileEvents logger ccdb ipedb fullConfig
         ~> mapping (fmap (fmap Telemetry'Samples))
     ]
-    ~> M.liftTick (mapping $ ExportRequest resource scope . D.toList)
+    ~> M.liftTick
+      ( traversing $ \telemetry -> do
+          inferredResource <- (.inferredResource) <$> askMetaData
+          pure
+            ExportRequest
+              { resource = resource <> inferredResource
+              , scope = scope
+              , telemetry = toList telemetry
+              }
+      )
 
 {- |
 Create the machine that processes internal telemetry data

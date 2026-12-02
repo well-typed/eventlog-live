@@ -18,11 +18,13 @@ import GHC.Eventlog.Live.Config qualified as C
 import GHC.Eventlog.Live.Logger (Logger)
 import GHC.Eventlog.Live.Machine.Core (Tick)
 import GHC.Eventlog.Live.Machine.Core qualified as M
-import GHC.Eventlog.Live.Processor (ExportRequest (..), InstrumentationScope (..), Resource (..), Telemetry (..))
-import GHC.Eventlog.Live.Processor.Core
+import GHC.Eventlog.Live.Processor (ExportRequest (..), Telemetry (..))
+import GHC.Eventlog.Live.Processor.Core (runIf, runWith)
+import GHC.Eventlog.Live.Types.InstrumentationScope (InstrumentationScope (..))
 import GHC.Eventlog.Live.Types.Logs (SomeLogs)
 import GHC.Eventlog.Live.Types.Metrics (SomeMetrics)
 import GHC.Eventlog.Live.Types.Profiles (SomeSamples)
+import GHC.Eventlog.Live.Types.Resource (Resource (..))
 import GHC.Eventlog.Live.Types.Traces (SomeSpans)
 import Lens.Family2 ((.~))
 import Proto.Opentelemetry.Proto.Common.V1.Common qualified as OC
