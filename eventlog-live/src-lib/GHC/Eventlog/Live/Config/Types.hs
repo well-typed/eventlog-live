@@ -91,6 +91,10 @@ data FullConfig = FullConfig
   -- ^ The batch interval in milliseconds.
   , eventlogFlushIntervalX :: !Int
   -- ^ The @--eventlog-flush-interval@ in /batches/.
+  , eventlogFlushIntervalS :: !Double
+  -- ^ The @--eventlog-flush-interval@ in /seconds/ as passed to this program.
+  , eventlogFlushIntervalLeniency :: !Double
+  -- ^ The @--eventlog-flush-interval-leniency@ as passed to this program.
   , config :: !Config
   }
 
