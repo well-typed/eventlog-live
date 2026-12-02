@@ -125,7 +125,6 @@ To start monitoring your application, pipe its eventlog to Eventlog Live:
 
 ```sh
 # OpenTelemetry Configuration
-export OTEL_LOG_LEVEL="debug"
 export OTEL_EXPORTER_OTLP_PROTOCOL="grpc"
 
 # Create a pipe for the eventlog
@@ -175,7 +174,6 @@ Let's briefly discuss what this script does:
 - **The OpenTelemetry Configuration.**
 
   The Eventlog Live exporter is configured using the [OpenTelemetry environment variables](https://opentelemetry.io/docs/specs/otel/configuration/sdk-environment-variables).
-  - `OTEL_LOG_LEVEL` sets Eventlog Live's log level.
   - `OTEL_EXPORTER_OTLP_PROTOCOL` selects the exporter's protocol. The default is `http/protobuf`, but the docker setup uses gRPC. If the protocol is gRPC, the default endpoint is `http://localhost:4317`, which is what our docker setup uses.
 
   > ℹ️ **Tip:**
@@ -329,7 +327,6 @@ export GHC_EVENTLOG_UNIX_PATH="/tmp/eventlog.sock"
 export GHC_EVENTLOG_WAIT="true"
 
 # OpenTelemetry Configuration
-export OTEL_LOG_LEVEL="debug"
 export OTEL_EXPORTER_OTLP_PROTOCOL="grpc"
 
 # Start your application
@@ -417,7 +414,6 @@ export GHC_EVENTLOG_UNIX_PATH="/tmp/eventlog.sock"
 export GHC_EVENTLOG_WAIT="true"
 
 # OpenTelemetry Configuration
-export OTEL_LOG_LEVEL="debug"
 export OTEL_EXPORTER_OTLP_PROTOCOL="grpc"
 
 # Start your application
@@ -509,7 +505,6 @@ export GHC_EVENTLOG_UNIX_PATH="/tmp/eventlog.sock"
 export GHC_EVENTLOG_WAIT="true"
 
 # OpenTelemetry Configuration
-export OTEL_LOG_LEVEL="debug"
 export OTEL_EXPORTER_OTLP_PROTOCOL="grpc"
 
 # Start your application
@@ -596,7 +591,6 @@ export GHC_EVENTLOG_UNIX_PATH="/tmp/eventlog.sock"
 export GHC_EVENTLOG_WAIT="true"
 
 # OpenTelemetry Configuration
-export OTEL_LOG_LEVEL="debug"
 export OTEL_EXPORTER_OTLP_PROTOCOL="grpc"
 
 # Start your application
