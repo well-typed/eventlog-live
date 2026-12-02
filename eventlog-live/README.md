@@ -126,8 +126,6 @@ To start monitoring your application, pipe its eventlog to Eventlog Live:
 ```sh
 # OpenTelemetry Configuration
 export OTEL_LOG_LEVEL="debug"
-export OTEL_SERVICE_NAME="your-application"
-export OTEL_RESOURCE_ATTRIBUTES="service.instance.id=$(uuidgen)"
 export OTEL_EXPORTER_OTLP_PROTOCOL="grpc"
 
 # Create a pipe for the eventlog
@@ -178,9 +176,29 @@ Let's briefly discuss what this script does:
 
   The Eventlog Live exporter is configured using the [OpenTelemetry environment variables](https://opentelemetry.io/docs/specs/otel/configuration/sdk-environment-variables).
   - `OTEL_LOG_LEVEL` sets Eventlog Live's log level.
-  - `OTEL_SERVICE_NAME` sets the service name under which your application's telemetry shows up on your dashboard.
-  - `OTEL_RESOURCE_ATTRIBUTES` sets other resource attributes. In this case, it's used to set `service.instance.id` to a unique UUID that identifies the specific instance of your application.
   - `OTEL_EXPORTER_OTLP_PROTOCOL` selects the exporter's protocol. The default is `http/protobuf`, but the docker setup uses gRPC. If the protocol is gRPC, the default endpoint is `http://localhost:4317`, which is what our docker setup uses.
+
+  > ℹ️ **Tip:**
+  > You'll see your application's telemetry data show up on your Grafana dashboard under a _Service Name_ and _Service Instance ID_.
+  > Eventlog Live infers the Service Name from your application's executable filename and automatically generates a new UUID. If you want to provide a custom value for the Service Name, you can use the `OTEL_SERVICE_NAME` or the `OTEL_RESOURCE_ATTRIBUTES` environment variables. For instance, to set the Service Name to `your-custom-name`, use...
+  >
+  > ```sh
+  > export OTEL_SERVICE_NAME="your-custom-name"
+  > ```
+  >
+  > ...or...
+  >
+  > ```sh
+  > export OTEL_RESOURCE_ATTRIBUTES="service.name=your-custom-name"
+  > ```
+  >
+  > If you want to provide a custom value for the Service Instance ID, you must use the `OTEL_RESOURCE_ATTRIBUTES` environment variable. For instance, to set the Service Name to `your-custom-instance-id`, use...
+  >
+  > ```sh
+  > export OTEL_RESOURCE_ATTRIBUTES="service.instance.id=your-custom-instance-id"
+  > ```
+  >
+  > You can combine multiple resource attributes using commas, e.g., `service.name=your-custom-name,service.instance.id=your-custom-instance-id`.
 
 - **The Eventlog.**
 
@@ -312,8 +330,6 @@ export GHC_EVENTLOG_WAIT="true"
 
 # OpenTelemetry Configuration
 export OTEL_LOG_LEVEL="debug"
-export OTEL_SERVICE_NAME="your-application"
-export OTEL_RESOURCE_ATTRIBUTES="service.instance.id=$(uuidgen)"
 export OTEL_EXPORTER_OTLP_PROTOCOL="grpc"
 
 # Start your application
@@ -402,8 +418,6 @@ export GHC_EVENTLOG_WAIT="true"
 
 # OpenTelemetry Configuration
 export OTEL_LOG_LEVEL="debug"
-export OTEL_SERVICE_NAME="your-application"
-export OTEL_RESOURCE_ATTRIBUTES="service.instance.id=$(uuidgen)"
 export OTEL_EXPORTER_OTLP_PROTOCOL="grpc"
 
 # Start your application
@@ -496,8 +510,6 @@ export GHC_EVENTLOG_WAIT="true"
 
 # OpenTelemetry Configuration
 export OTEL_LOG_LEVEL="debug"
-export OTEL_SERVICE_NAME="your-application"
-export OTEL_RESOURCE_ATTRIBUTES="service.instance.id=$(uuidgen)"
 export OTEL_EXPORTER_OTLP_PROTOCOL="grpc"
 
 # Start your application
@@ -585,8 +597,6 @@ export GHC_EVENTLOG_WAIT="true"
 
 # OpenTelemetry Configuration
 export OTEL_LOG_LEVEL="debug"
-export OTEL_SERVICE_NAME="your-application"
-export OTEL_RESOURCE_ATTRIBUTES="service.instance.id=$(uuidgen)"
 export OTEL_EXPORTER_OTLP_PROTOCOL="grpc"
 
 # Start your application
@@ -637,10 +647,6 @@ Eventlog Live ships with a _local web viewer_, which lets you monitor and contro
 To start monitoring your application, pipe its eventlog to Eventlog Live, and pass `--viewer` to enable the local web viewer:
 
 ```sh
-# OpenTelemetry Configuration
-export OTEL_SERVICE_NAME="your-application"
-export OTEL_RESOURCE_ATTRIBUTES="service.instance.id=$(uuidgen)"
-
 # Create a pipe for the eventlog
 EVENTLOG_PIPE="/tmp/eventlog.pipe"
 mkfifo "${EVENTLOG_PIPE}"
