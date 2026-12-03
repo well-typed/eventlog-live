@@ -17,6 +17,8 @@ module GHC.Eventlog.Live.Machine.Analysis.Heap (
   processMemReturn,
   GcStats (..),
   processGcStats,
+  SparkCounters (..),
+  processSparkCounters,
   HeapProfSample,
   heapProfSamples,
   processHeapProfSample,
@@ -178,6 +180,34 @@ processGcStats =
       ev
         | E.GCStatsGHC{..} <- ev.evSpec -> do
             yield =<< lift (metric ev GcStats{copied, slop, fragmentation = frag} ["gen" ~= gen])
+        | otherwise -> pure ()
+
+-------------------------------------------------------------------------------
+-- SparkCounters
+
+{- |
+The type of data associated with a `E.SparkCounters` event.
+-}
+data SparkCounters = SparkCounters
+  { sparksCreated :: !Word64
+  , sparksDud :: !Word64
+  , sparksOverflowed :: !Word64
+  , sparksConverted :: !Word64
+  , sparksFizzled :: !Word64
+  , sparksGarbageCollected :: !Word64
+  , sparksRemaining :: !Word64
+  }
+
+{- |
+This machine processes `E.MemReturn` events into metrics.
+-}
+processSparkCounters :: (Monad m) => ProcessT (WithMetaDataT m) Event (Metric SparkCounters)
+processSparkCounters =
+  repeatedly $
+    await >>= \case
+      ev
+        | E.SparkCounters{..} <- ev.evSpec -> do
+            yield =<< lift (metric ev SparkCounters{sparksGarbageCollected = sparksGCd, ..} [])
         | otherwise -> pure ()
 
 -------------------------------------------------------------------------------
