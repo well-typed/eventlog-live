@@ -26,6 +26,7 @@ import Control.Monad.Trans.Class (MonadTrans (..))
 import Control.Monad.Trans.Reader (ReaderT (..), ask)
 import Data.Foldable (for_)
 import Data.List qualified as L
+import Data.List.NonEmpty qualified as NE
 import Data.Machine (Is, ProcessT, await, fitM, prepended, preplan, (~>))
 import Data.Machine.Plan (PlanT)
 import Data.Maybe (isNothing)
@@ -351,8 +352,8 @@ inferResource MetaData{..} =
  where
   name = do
     (path, _args) <- L.uncons programArgs
-    (_directories, fileName) <- L.unsnoc (splitPath $ T.unpack path)
-    pure fileName
+    parts <- NE.nonEmpty . splitPath . T.unpack $ path
+    pure $ NE.last parts
 
 missingRequired :: PartialMetaData -> [Text]
 missingRequired PartialMetaData{..} =
