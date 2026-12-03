@@ -5,19 +5,23 @@
 
 module Main (main) where
 
-import Control.Parallel
+import Control.Concurrent (threadDelay)
+import Control.Monad (forever)
+import Control.Parallel (par, pseq)
 import Data.Foldable (for_, traverse_)
-import Data.Maybe
-import GHC.Eventlog.Socket
-import System.Environment
+import Debug.Trace (traceMarkerIO)
+import GHC.Eventlog.Socket (startFromEnv)
+import System.Random (Random, randomRIO)
 
 main :: IO ()
 main = do
-  traverse_ startWait =<< lookupEnv "GHC_EVENTLOG_SOCKET"
-  (t : ns) <- getArgs
-  for_ (map read ns) $ \n -> do
-    let res = parfib n (read t)
-    putStrLn ("parfib " ++ show n ++ " = " ++ show res)
+  startFromEnv
+  forever $ do
+    n <- randomRIO (25, 45)
+    putStr ("fib " <> show n <> " = ")
+    let m = parfib n 10
+    print m
+    threadDelay 1000
 
 -- parallel version of the code with thresholding
 parfib :: Int -> Int -> Int

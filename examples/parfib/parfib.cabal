@@ -19,12 +19,12 @@ executable parfib
   ghc-options:
     -threaded
     -rtsopts
-    -finfo-table-map
 
   build-depends:
     base >=4.14 && <5,
     eventlog-socket >=0.1.2 && <0.2,
     parallel >=3.2 && <3.3,
+    random >=1.2 && <1.4,
 
   if impl(ghc <9.4)
     ghc-options: -eventlog
