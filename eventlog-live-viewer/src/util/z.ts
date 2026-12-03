@@ -86,6 +86,7 @@ export const viewerTelemetry = z.partialRecord(
     "gcCopied",
     "gcSlop",
     "gcFragmentation",
+    "productivity",
   ]),
   z.nullable(alignedData),
 );
