@@ -204,6 +204,48 @@ instance KnownMetric "productivity" where
   type GetMetricUnit "productivity" = 'Percent
   type GetMetricKind "productivity" = 'Gauge
 
+instance KnownMetric "sparksCreated" where
+  type GetMetricConf "sparksCreated" = SparksCreatedMetric
+  type GetMetricType "sparksCreated" = Word64
+  type GetMetricUnit "sparksCreated" = 'Arbitrary "spark"
+  type GetMetricKind "sparksCreated" = 'Sum 'Cumulative 'Monotonic
+
+instance KnownMetric "sparksDud" where
+  type GetMetricConf "sparksDud" = SparksDudMetric
+  type GetMetricType "sparksDud" = Word64
+  type GetMetricUnit "sparksDud" = 'Arbitrary "spark"
+  type GetMetricKind "sparksDud" = 'Sum 'Cumulative 'Monotonic
+
+instance KnownMetric "sparksOverflowed" where
+  type GetMetricConf "sparksOverflowed" = SparksOverflowedMetric
+  type GetMetricType "sparksOverflowed" = Word64
+  type GetMetricUnit "sparksOverflowed" = 'Arbitrary "spark"
+  type GetMetricKind "sparksOverflowed" = 'Sum 'Cumulative 'Monotonic
+
+instance KnownMetric "sparksConverted" where
+  type GetMetricConf "sparksConverted" = SparksConvertedMetric
+  type GetMetricType "sparksConverted" = Word64
+  type GetMetricUnit "sparksConverted" = 'Arbitrary "spark"
+  type GetMetricKind "sparksConverted" = 'Sum 'Cumulative 'Monotonic
+
+instance KnownMetric "sparksFizzled" where
+  type GetMetricConf "sparksFizzled" = SparksFizzledMetric
+  type GetMetricType "sparksFizzled" = Word64
+  type GetMetricUnit "sparksFizzled" = 'Arbitrary "spark"
+  type GetMetricKind "sparksFizzled" = 'Sum 'Cumulative 'Monotonic
+
+instance KnownMetric "sparksGarbageCollected" where
+  type GetMetricConf "sparksGarbageCollected" = SparksGarbageCollectedMetric
+  type GetMetricType "sparksGarbageCollected" = Word64
+  type GetMetricUnit "sparksGarbageCollected" = 'Arbitrary "spark"
+  type GetMetricKind "sparksGarbageCollected" = 'Sum 'Cumulative 'Monotonic
+
+instance KnownMetric "sparksRemaining" where
+  type GetMetricConf "sparksRemaining" = SparksRemainingMetric
+  type GetMetricType "sparksRemaining" = Word64
+  type GetMetricUnit "sparksRemaining" = 'Arbitrary "spark"
+  type GetMetricKind "sparksRemaining" = 'Gauge
+
 instance KnownMetric "internalEventCount" where
   type GetMetricConf "internalEventCount" = InternalEventCountMetric
   type GetMetricType "internalEventCount" = Word

@@ -49,6 +49,13 @@ module GHC.Eventlog.Live.Config (
   HeapProfSampleMetric (..),
   CapabilityUsageMetric (..),
   ProductivityMetric (..),
+  SparksCreatedMetric (..),
+  SparksDudMetric (..),
+  SparksOverflowedMetric (..),
+  SparksConvertedMetric (..),
+  SparksFizzledMetric (..),
+  SparksGarbageCollectedMetric (..),
+  SparksRemainingMetric (..),
   InternalEventCountMetric (..),
   InternalExportedLogsMetric (..),
   InternalRejectedLogsMetric (..),
@@ -262,6 +269,34 @@ instance Default CapabilityUsageMetric where
 instance Default ProductivityMetric where
   def :: ProductivityMetric
   def = $(getDefault @'["processors", "metrics", "productivity"] defaultConfig)
+
+instance Default SparksCreatedMetric where
+  def :: SparksCreatedMetric
+  def = $(getDefault @'["processors", "metrics", "sparksCreated"] defaultConfig)
+
+instance Default SparksDudMetric where
+  def :: SparksDudMetric
+  def = $(getDefault @'["processors", "metrics", "sparksDud"] defaultConfig)
+
+instance Default SparksOverflowedMetric where
+  def :: SparksOverflowedMetric
+  def = $(getDefault @'["processors", "metrics", "sparksOverflowed"] defaultConfig)
+
+instance Default SparksConvertedMetric where
+  def :: SparksConvertedMetric
+  def = $(getDefault @'["processors", "metrics", "sparksConverted"] defaultConfig)
+
+instance Default SparksFizzledMetric where
+  def :: SparksFizzledMetric
+  def = $(getDefault @'["processors", "metrics", "sparksFizzled"] defaultConfig)
+
+instance Default SparksGarbageCollectedMetric where
+  def :: SparksGarbageCollectedMetric
+  def = $(getDefault @'["processors", "metrics", "sparksGarbageCollected"] defaultConfig)
+
+instance Default SparksRemainingMetric where
+  def :: SparksRemainingMetric
+  def = $(getDefault @'["processors", "metrics", "sparksRemaining"] defaultConfig)
 
 instance Default InternalEventCountMetric where
   def :: InternalEventCountMetric
@@ -675,8 +710,28 @@ forEachMetricProcessor f metrics =
   , f metrics.memCurrent
   , f metrics.memNeeded
   , f metrics.memReturned
+  , f metrics.gcCopied
+  , f metrics.gcSlop
+  , f metrics.gcFragmentation
   , f metrics.heapProfSample
   , f metrics.capabilityUsage
+  , f metrics.productivity
+  , f metrics.sparksCreated
+  , f metrics.sparksDud
+  , f metrics.sparksOverflowed
+  , f metrics.sparksConverted
+  , f metrics.sparksFizzled
+  , f metrics.sparksGarbageCollected
+  , f metrics.sparksRemaining
+  , f metrics.internalEventCount
+  , f metrics.internalExportedLogs
+  , f metrics.internalRejectedLogs
+  , f metrics.internalExportedMetrics
+  , f metrics.internalRejectedMetrics
+  , f metrics.internalExportedSamples
+  , f metrics.internalRejectedSamples
+  , f metrics.internalExportedSpans
+  , f metrics.internalRejectedSpans
   ]
 
 {- |
