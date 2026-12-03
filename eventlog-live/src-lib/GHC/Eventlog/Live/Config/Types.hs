@@ -39,6 +39,13 @@ module GHC.Eventlog.Live.Config.Types (
   GcFragmentationMetric (..),
   CapabilityUsageMetric (..),
   ProductivityMetric (..),
+  SparksCreatedMetric (..),
+  SparksDudMetric (..),
+  SparksOverflowedMetric (..),
+  SparksConvertedMetric (..),
+  SparksFizzledMetric (..),
+  SparksGarbageCollectedMetric (..),
+  SparksRemainingMetric (..),
   InternalEventCountMetric (..),
   InternalExportedLogsMetric (..),
   InternalRejectedLogsMetric (..),
@@ -207,6 +214,13 @@ data Metrics = Metrics
   , heapProfSample :: Maybe HeapProfSampleMetric
   , capabilityUsage :: Maybe CapabilityUsageMetric
   , productivity :: Maybe ProductivityMetric
+  , sparksCreated :: Maybe SparksCreatedMetric
+  , sparksDud :: Maybe SparksDudMetric
+  , sparksOverflowed :: Maybe SparksOverflowedMetric
+  , sparksConverted :: Maybe SparksConvertedMetric
+  , sparksFizzled :: Maybe SparksFizzledMetric
+  , sparksGarbageCollected :: Maybe SparksGarbageCollectedMetric
+  , sparksRemaining :: Maybe SparksRemainingMetric
   , internalEventCount :: Maybe InternalEventCountMetric
   , internalExportedLogs :: Maybe InternalExportedLogsMetric
   , internalRejectedLogs :: Maybe InternalRejectedLogsMetric
@@ -236,6 +250,13 @@ instance FromYaml Metrics where
       heapProfSample <- Yaml.parseFieldMaybe o "heap_prof_sample"
       capabilityUsage <- Yaml.parseFieldMaybe o "capability_usage"
       productivity <- Yaml.parseFieldMaybe o "productivity"
+      sparksCreated <- Yaml.parseFieldMaybe o "sparks_created"
+      sparksDud <- Yaml.parseFieldMaybe o "sparks_dud"
+      sparksOverflowed <- Yaml.parseFieldMaybe o "sparks_overflowed"
+      sparksConverted <- Yaml.parseFieldMaybe o "sparks_converted"
+      sparksFizzled <- Yaml.parseFieldMaybe o "sparks_fizzled"
+      sparksGarbageCollected <- Yaml.parseFieldMaybe o "sparks_garbage_collected"
+      sparksRemaining <- Yaml.parseFieldMaybe o "sparks_remaining"
       internalEventCount <- Yaml.parseFieldMaybe o "internal_event_count"
       internalExportedLogs <- Yaml.parseFieldMaybe o "internal_exported_logs"
       internalRejectedLogs <- Yaml.parseFieldMaybe o "internal_rejected_logs"
@@ -264,6 +285,13 @@ instance ToYaml Metrics where
       , "heap_prof_sample" Yaml..= metrics.heapProfSample
       , "capability_usage" Yaml..= metrics.capabilityUsage
       , "productivity" Yaml..= metrics.productivity
+      , "sparks_created" Yaml..= metrics.sparksCreated
+      , "sparks_dud" Yaml..= metrics.sparksDud
+      , "sparks_overflowed" Yaml..= metrics.sparksOverflowed
+      , "sparks_converted" Yaml..= metrics.sparksConverted
+      , "sparks_fizzled" Yaml..= metrics.sparksFizzled
+      , "sparks_garbage_collected" Yaml..= metrics.sparksGarbageCollected
+      , "sparks_remaining" Yaml..= metrics.sparksRemaining
       , "internal_event_count" Yaml..= metrics.internalEventCount
       , "internal_exported_logs" Yaml..= metrics.internalExportedLogs
       , "internal_rejected_logs" Yaml..= metrics.internalRejectedLogs
@@ -606,6 +634,125 @@ instance FromYaml CapabilityUsageMetric where
   parseYaml = genericParseYamlMetricProcessorConfig CapabilityUsageMetric
 
 instance ToYaml CapabilityUsageMetric where
+  toYaml = genericToYamlMetricProcessorConfig
+
+{- |
+The configuration options for the sparks created count.
+-}
+data SparksCreatedMetric = SparksCreatedMetric
+  { name :: Maybe Text
+  , description :: Maybe Text
+  , aggregate :: Maybe AggregationStrategy
+  , export :: Maybe ExportStrategy
+  }
+  deriving (Lift, Show)
+
+instance FromYaml SparksCreatedMetric where
+  parseYaml = genericParseYamlMetricProcessorConfig SparksCreatedMetric
+
+instance ToYaml SparksCreatedMetric where
+  toYaml = genericToYamlMetricProcessorConfig
+
+{- |
+The configuration options for the sparks dud count.
+-}
+data SparksDudMetric = SparksDudMetric
+  { name :: Maybe Text
+  , description :: Maybe Text
+  , aggregate :: Maybe AggregationStrategy
+  , export :: Maybe ExportStrategy
+  }
+  deriving (Lift, Show)
+
+instance FromYaml SparksDudMetric where
+  parseYaml = genericParseYamlMetricProcessorConfig SparksDudMetric
+
+instance ToYaml SparksDudMetric where
+  toYaml = genericToYamlMetricProcessorConfig
+
+{- |
+The configuration options for the sparks overflowed count.
+-}
+data SparksOverflowedMetric = SparksOverflowedMetric
+  { name :: Maybe Text
+  , description :: Maybe Text
+  , aggregate :: Maybe AggregationStrategy
+  , export :: Maybe ExportStrategy
+  }
+  deriving (Lift, Show)
+
+instance FromYaml SparksOverflowedMetric where
+  parseYaml = genericParseYamlMetricProcessorConfig SparksOverflowedMetric
+
+instance ToYaml SparksOverflowedMetric where
+  toYaml = genericToYamlMetricProcessorConfig
+
+{- |
+The configuration options for the sparks converted count.
+-}
+data SparksConvertedMetric = SparksConvertedMetric
+  { name :: Maybe Text
+  , description :: Maybe Text
+  , aggregate :: Maybe AggregationStrategy
+  , export :: Maybe ExportStrategy
+  }
+  deriving (Lift, Show)
+
+instance FromYaml SparksConvertedMetric where
+  parseYaml = genericParseYamlMetricProcessorConfig SparksConvertedMetric
+
+instance ToYaml SparksConvertedMetric where
+  toYaml = genericToYamlMetricProcessorConfig
+
+{- |
+The configuration options for the sparks fizzled count.
+-}
+data SparksFizzledMetric = SparksFizzledMetric
+  { name :: Maybe Text
+  , description :: Maybe Text
+  , aggregate :: Maybe AggregationStrategy
+  , export :: Maybe ExportStrategy
+  }
+  deriving (Lift, Show)
+
+instance FromYaml SparksFizzledMetric where
+  parseYaml = genericParseYamlMetricProcessorConfig SparksFizzledMetric
+
+instance ToYaml SparksFizzledMetric where
+  toYaml = genericToYamlMetricProcessorConfig
+
+{- |
+The configuration options for the sparks GC'd count.
+-}
+data SparksGarbageCollectedMetric = SparksGarbageCollectedMetric
+  { name :: Maybe Text
+  , description :: Maybe Text
+  , aggregate :: Maybe AggregationStrategy
+  , export :: Maybe ExportStrategy
+  }
+  deriving (Lift, Show)
+
+instance FromYaml SparksGarbageCollectedMetric where
+  parseYaml = genericParseYamlMetricProcessorConfig SparksGarbageCollectedMetric
+
+instance ToYaml SparksGarbageCollectedMetric where
+  toYaml = genericToYamlMetricProcessorConfig
+
+{- |
+The configuration options for the sparks remaining count.
+-}
+data SparksRemainingMetric = SparksRemainingMetric
+  { name :: Maybe Text
+  , description :: Maybe Text
+  , aggregate :: Maybe AggregationStrategy
+  , export :: Maybe ExportStrategy
+  }
+  deriving (Lift, Show)
+
+instance FromYaml SparksRemainingMetric where
+  parseYaml = genericParseYamlMetricProcessorConfig SparksRemainingMetric
+
+instance ToYaml SparksRemainingMetric where
   toYaml = genericToYamlMetricProcessorConfig
 
 {- |

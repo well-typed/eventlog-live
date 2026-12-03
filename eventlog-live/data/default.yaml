@@ -147,6 +147,41 @@ processors:
       description: The ratio between GC and mutator usage.
       aggregate: 1s
       export: 30s
+    sparks_created:
+      name: ghc_eventlog_SparksCreated
+      description: The total number of created sparks.
+      aggregate: 1s
+      export: 30s
+    sparks_dud:
+      name: ghc_eventlog_SparksDud
+      description: The total number of dud sparks.
+      aggregate: 1s
+      export: 30s
+    sparks_overflowed:
+      name: ghc_eventlog_SparksOverflowed
+      description: The total number of overflowed sparks.
+      aggregate: 1s
+      export: 30s
+    sparks_converted:
+      name: ghc_eventlog_SparksConverted
+      description: The total number of converted sparks.
+      aggregate: 1s
+      export: 30s
+    sparks_fizzled:
+      name: ghc_eventlog_SparksFizzled
+      description: The total number of fizzled sparks.
+      aggregate: 1s
+      export: 30s
+    sparks_garbage_collected:
+      name: ghc_eventlog_SparksGarbageCollected
+      description: The total number of GC'd sparks.
+      aggregate: 1s
+      export: 30s
+    sparks_remaining:
+      name: ghc_eventlog_SparksRemaining
+      description: The number of remaining sparks.
+      aggregate: 1s
+      export: 30s
     internal_event_count:
       name: eventlog_live_InternalEventCount
       description: The number of events received over the eventlog socket.
