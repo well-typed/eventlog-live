@@ -52,6 +52,7 @@ processHeapEvents verbosity maybeInfoProvTable maybeHeapProfBreakdown fullConfig
         ~> M.liftTick (mapping D.singleton)
     , processMemReturn fullConfig
     , processGcStats fullConfig
+    , processSparkCounters fullConfig
     , processHeapProfSample verbosity maybeInfoProvTable maybeHeapProfBreakdown fullConfig
         ~> M.liftTick (mapping D.singleton)
     ]
@@ -104,6 +105,21 @@ processGcStats fullConfig =
     select (Proxy @"gcCopied") (.copied)
       :&: select (Proxy @"gcSlop") (.slop)
       :&: select (Proxy @"gcFragmentation") (.fragmentation)
+      :&: End
+
+--------------------------------------------------------------------------------
+-- SparkCounters
+
+processSparkCounters :: (Monad m) => FullConfig -> ProcessT (WithMetaDataT m) (Tick Event) (Tick (DList SomeMetrics))
+processSparkCounters fullConfig =
+  processAllWith fullConfig M.processSparkCounters $
+    select (Proxy @"sparksCreated") (.sparksCreated)
+      :&: select (Proxy @"sparksDud") (.sparksDud)
+      :&: select (Proxy @"sparksOverflowed") (.sparksOverflowed)
+      :&: select (Proxy @"sparksConverted") (.sparksConverted)
+      :&: select (Proxy @"sparksFizzled") (.sparksFizzled)
+      :&: select (Proxy @"sparksGarbageCollected") (.sparksGarbageCollected)
+      :&: select (Proxy @"sparksRemaining") (.sparksRemaining)
       :&: End
 
 --------------------------------------------------------------------------------
