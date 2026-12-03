@@ -21,6 +21,7 @@ import CursorSyncProvider from "./components/cursorSync/CursorSyncProvider";
 import CursorSyncSwitch from "./components/cursorSync/CursorSyncSwitch";
 import ServiceTabs from "./components/ServiceTabs";
 import { styled } from "@mui/material/styles";
+import { ProductivityPlot } from "./components/plots/Productivity";
 
 const sizeOfHeapProfSamplePlot = (
   lg: boolean,
@@ -105,6 +106,11 @@ export default function App() {
                     <Grid size={1}>
                       <GcStats.GcFragmentationPlot options={{ hooks }} />
                     </Grid>
+                  </Grid>
+
+                  {/* Productivity */}
+                  <Grid size={1}>
+                    <ProductivityPlot options={{ hooks }} />
                   </Grid>
                 </Grid>
               </ServiceTabs>
