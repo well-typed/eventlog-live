@@ -188,6 +188,13 @@ data ViewerTelemetry = ViewerTelemetry
   , gcSlop :: Maybe (AlignedData Word64)
   , gcFragmentation :: Maybe (AlignedData Word64)
   , productivity :: Maybe (AlignedData Double)
+  , sparksCreated :: Maybe (AlignedData Word64)
+  , sparksDud :: Maybe (AlignedData Word64)
+  , sparksOverflowed :: Maybe (AlignedData Word64)
+  , sparksConverted :: Maybe (AlignedData Word64)
+  , sparksFizzled :: Maybe (AlignedData Word64)
+  , sparksGarbageCollected :: Maybe (AlignedData Word64)
+  , sparksRemaining :: Maybe (AlignedData Word64)
   }
 
 viewerTelemetryToKV :: (KeyValueOmit e kv, Monoid kv) => ViewerTelemetry -> kv
@@ -199,6 +206,13 @@ viewerTelemetryToKV vt =
     , "gcSlop" .?= vt.gcSlop
     , "gcFragmentation" .?= vt.gcFragmentation
     , "productivity" .?= vt.productivity
+    , "sparksCreated" .?= vt.sparksCreated
+    , "sparksDud" .?= vt.sparksDud
+    , "sparksOverflowed" .?= vt.sparksOverflowed
+    , "sparksConverted" .?= vt.sparksConverted
+    , "sparksFizzled" .?= vt.sparksFizzled
+    , "sparksGarbageCollected" .?= vt.sparksGarbageCollected
+    , "sparksRemaining" .?= vt.sparksRemaining
     ]
 {-# INLINE viewerTelemetryToKV #-}
 
@@ -222,6 +236,13 @@ toViewerExportRequest r =
           , gcSlop = gcSlop
           , gcFragmentation = gcFragmentation
           , productivity = productivity
+          , sparksCreated = sparksCreated
+          , sparksDud = sparksDud
+          , sparksOverflowed = sparksOverflowed
+          , sparksConverted = sparksConverted
+          , sparksFizzled = sparksFizzled
+          , sparksGarbageCollected = sparksGarbageCollected
+          , sparksRemaining = sparksRemaining
           }
     }
  where
@@ -235,6 +256,13 @@ toViewerExportRequest r =
   gcSlop = alignKnownMetric (Proxy @"gcSlop") someMetrics
   gcFragmentation = alignKnownMetric (Proxy @"gcFragmentation") someMetrics
   productivity = alignKnownMetric (Proxy @"productivity") someMetrics
+  sparksCreated = alignKnownMetric (Proxy @"sparksCreated") someMetrics
+  sparksDud = alignKnownMetric (Proxy @"sparksDud") someMetrics
+  sparksOverflowed = alignKnownMetric (Proxy @"sparksOverflowed") someMetrics
+  sparksConverted = alignKnownMetric (Proxy @"sparksConverted") someMetrics
+  sparksFizzled = alignKnownMetric (Proxy @"sparksFizzled") someMetrics
+  sparksGarbageCollected = alignKnownMetric (Proxy @"sparksGarbageCollected") someMetrics
+  sparksRemaining = alignKnownMetric (Proxy @"sparksRemaining") someMetrics
 
 infixr 0 :&:
 
