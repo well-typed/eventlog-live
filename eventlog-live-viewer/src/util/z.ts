@@ -87,6 +87,13 @@ export const viewerTelemetry = z.partialRecord(
     "gcSlop",
     "gcFragmentation",
     "productivity",
+    "sparksCreated",
+    "sparksDud",
+    "sparksOverflowed",
+    "sparksConverted",
+    "sparksFizzled",
+    "sparksGarbageCollected",
+    "sparksRemaining",
   ]),
   z.nullable(alignedData),
 );
