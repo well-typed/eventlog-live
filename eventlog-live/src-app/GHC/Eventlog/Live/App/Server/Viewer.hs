@@ -187,6 +187,7 @@ data ViewerTelemetry = ViewerTelemetry
   , gcCopied :: Maybe (AlignedData Word64)
   , gcSlop :: Maybe (AlignedData Word64)
   , gcFragmentation :: Maybe (AlignedData Word64)
+  , productivity :: Maybe (AlignedData Double)
   }
 
 viewerTelemetryToKV :: (KeyValueOmit e kv, Monoid kv) => ViewerTelemetry -> kv
@@ -197,6 +198,7 @@ viewerTelemetryToKV vt =
     , "gcCopied" .?= vt.gcCopied
     , "gcSlop" .?= vt.gcSlop
     , "gcFragmentation" .?= vt.gcFragmentation
+    , "productivity" .?= vt.productivity
     ]
 {-# INLINE viewerTelemetryToKV #-}
 
@@ -219,6 +221,7 @@ toViewerExportRequest r =
           , gcCopied = gcCopied
           , gcSlop = gcSlop
           , gcFragmentation = gcFragmentation
+          , productivity = productivity
           }
     }
  where
@@ -231,6 +234,7 @@ toViewerExportRequest r =
   gcCopied = alignKnownMetric (Proxy @"gcCopied") someMetrics
   gcSlop = alignKnownMetric (Proxy @"gcSlop") someMetrics
   gcFragmentation = alignKnownMetric (Proxy @"gcFragmentation") someMetrics
+  productivity = alignKnownMetric (Proxy @"productivity") someMetrics
 
 infixr 0 :&:
 
