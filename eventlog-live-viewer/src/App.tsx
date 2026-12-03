@@ -24,6 +24,10 @@ import ServiceTabs from "./components/ServiceTabs";
 import { styled } from "@mui/material/styles";
 import { ProductivityPlot } from "./components/plots/Productivity";
 import Divider from "@mui/material/Divider";
+import Accordion from "@mui/material/Accordion";
+import { AccordionDetails, AccordionSummary } from "@mui/material";
+import ArrowDropDown from "@mui/icons-material/ArrowDropDown";
+import { useId } from "react";
 
 const sizeOfHeapProfSamplePlot = (
   lg: boolean,
@@ -32,7 +36,7 @@ const sizeOfHeapProfSamplePlot = (
 
 export const Offset = styled("div")(({ theme }) => theme.mixins.toolbar);
 
-export default function App() {
+function ServiceDashboard(): React.JSX.Element {
   // Right-Stacked Legend:
   const hooks: uPlot["hooks"] = {
     init: [
@@ -41,7 +45,108 @@ export default function App() {
       },
     ],
   };
+  // Service ID:
+  const id = useId();
+  return (
+    <>
+      {/* Heap */}
+      <Accordion defaultExpanded>
+        <AccordionSummary
+          expandIcon={<ArrowDropDown />}
+          aria-controls="panel-heap-content"
+          id="panel-heap-header"
+        >
+          <Typography variant="h4">Heap</Typography>
+        </AccordionSummary>
+        <AccordionDetails>
+          <Grid
+            container
+            spacing={0}
+            columns={{ xs: 1, md: 2 }}
+            sx={{ justifyContent: "center", alignItems: "start" }}
+          >
+            {/* Heap Profile */}
+            <Grid size={1}>
+              <HeapProfSamplePlot
+                size={sizeOfHeapProfSamplePlot}
+                options={{ hooks }}
+              />
+            </Grid>
 
+            <Grid
+              size={1}
+              container
+              spacing={0}
+              columns={{ xs: 1, xl: 2 }}
+              sx={{ justifyContent: "center", alignItems: "start" }}
+            >
+              {/* Heap Size */}
+              <Grid size={1}>
+                <HeapSizePlot options={{ hooks }} />
+              </Grid>
+              {/* GC Stats */}
+              <Grid size={1}>
+                <GcStats.GcCopiedPlot options={{ hooks }} />
+              </Grid>
+              <Grid size={1}>
+                <GcStats.GcSlopPlot options={{ hooks }} />
+              </Grid>
+              <Grid size={1}>
+                <GcStats.GcFragmentationPlot options={{ hooks }} />
+              </Grid>
+            </Grid>
+          </Grid>
+        </AccordionDetails>
+      </Accordion>
+
+      {/* Parallelism */}
+      <Accordion>
+        <AccordionSummary
+          expandIcon={<ArrowDropDown />}
+          aria-controls={`${id}-panel-parallelism-content`}
+          id={`${id}-panel-parallelism-header`}
+        >
+          <Typography variant="h4">Parallelism</Typography>
+        </AccordionSummary>
+        <AccordionDetails>
+          <Grid
+            container
+            spacing={0}
+            columns={{ xs: 1, md: 2, lg: 3, xl: 4 }}
+            sx={{ justifyContent: "start", alignItems: "start" }}
+          >
+            <Grid size={1}>
+              <ProductivityPlot options={{ hooks }} />
+            </Grid>
+            <Grid size={1}>
+              <SparkCounters.SparksCreatedPlot options={{ hooks }} />
+            </Grid>
+            <Grid size={1}>
+              <SparkCounters.SparksDudPlot options={{ hooks }} />
+            </Grid>
+            <Grid size={1}>
+              <SparkCounters.SparksOverflowedPlot options={{ hooks }} />
+            </Grid>
+            <Grid size={1}>
+              <SparkCounters.SparksConvertedPlot options={{ hooks }} />
+            </Grid>
+            <Grid size={1}>
+              <SparkCounters.SparksFizzledPlot options={{ hooks }} />
+            </Grid>
+            <Grid size={1}>
+              <SparkCounters.SparksGarbageCollectedPlot options={{ hooks }} />
+            </Grid>
+            <Grid size={1}>
+              <SparkCounters.SparksRemainingPlot options={{ hooks }} />
+            </Grid>
+          </Grid>
+        </AccordionDetails>
+      </Accordion>
+    </>
+  );
+}
+
+export default function App(): React.JSX.Element {
   return (
     <WebSocketProvider url={resolveWebSocketUrl()}>
       <ExportRequestProvider>
@@ -73,85 +178,7 @@ export default function App() {
               </AppBar>
               <Offset />
               <ServiceTabs>
-                <Grid
-                  container
-                  spacing={0}
-                  columns={{ xs: 1, md: 2 }}
-                  sx={{ justifyContent: "center", alignItems: "start" }}
-                >
-                  {/* Heap Profile */}
-                  <Grid size={1}>
-                    <HeapProfSamplePlot
-                      size={sizeOfHeapProfSamplePlot}
-                      options={{ hooks }}
-                    />
-                  </Grid>
-
-                  <Grid
-                    size={1}
-                    container
-                    spacing={0}
-                    columns={{ xs: 1, xl: 2 }}
-                    sx={{ justifyContent: "center", alignItems: "start" }}
-                  >
-                    {/* Heap Size */}
-                    <Grid size={1}>
-                      <HeapSizePlot options={{ hooks }} />
-                    </Grid>
-                    {/* GC Stats */}
-                    <Grid size={1}>
-                      <GcStats.GcCopiedPlot options={{ hooks }} />
-                    </Grid>
-                    <Grid size={1}>
-                      <GcStats.GcSlopPlot options={{ hooks }} />
-                    </Grid>
-                    <Grid size={1}>
-                      <GcStats.GcFragmentationPlot options={{ hooks }} />
-                    </Grid>
-                  </Grid>
-
-                  {/* Productivity */}
-                  <Grid size={1}>
-                    <ProductivityPlot options={{ hooks }} />
-                  </Grid>
-
-                  <Grid size={{ xs: 1, md: 2 }}>
-                    <Offset />
-                  </Grid>
-
-                  {/* Sparks */}
-                  <Grid
-                    size={{ xs: 1, md: 2 }}
-                    container
-                    spacing={0}
-                    columns={{ xs: 1, md: 2, lg: 3, xl: 4 }}
-                    sx={{ justifyContent: "start", alignItems: "start" }}
-                  >
-                    <Grid size={1}>
-                      <SparkCounters.SparksCreatedPlot options={{ hooks }} />
-                    </Grid>
-                    <Grid size={1}>
-                      <SparkCounters.SparksDudPlot options={{ hooks }} />
-                    </Grid>
-                    <Grid size={1}>
-                      <SparkCounters.SparksOverflowedPlot options={{ hooks }} />
-                    </Grid>
-                    <Grid size={1}>
-                      <SparkCounters.SparksConvertedPlot options={{ hooks }} />
-                    </Grid>
-                    <Grid size={1}>
-                      <SparkCounters.SparksFizzledPlot options={{ hooks }} />
-                    </Grid>
-                    <Grid size={1}>
-                      <SparkCounters.SparksGarbageCollectedPlot
-                        options={{ hooks }}
-                      />
-                    </Grid>
-                    <Grid size={1}>
-                      <SparkCounters.SparksRemainingPlot options={{ hooks }} />
-                    </Grid>
-                  </Grid>
-                </Grid>
+                <ServiceDashboard />
               </ServiceTabs>
             </Container>
           </CursorSyncProvider>
