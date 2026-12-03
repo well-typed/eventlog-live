@@ -15,6 +15,7 @@ import Typography from "@mui/material/Typography";
 import Box from "@mui/material/Box";
 import { Formatter } from "@/util/formatter";
 import percentFormatter from "@/util/formatter/percent";
+import arbitraryFormatter from "@/util/formatter/arbitrary";
 
 /**
  * The properies for the plot component.
@@ -103,7 +104,7 @@ export type AlignedData = [
  *
  * The elements of this enumeration are UCUM units.
  */
-export type Unit = "By" | "%";
+export type Unit = "%" | "arbitrary" | "By";
 
 /**
  * The type of plot options.
@@ -149,8 +150,9 @@ export namespace Axis {
  * Get the formatter for a specific unit.
  */
 const getFormatter = (unit: Unit) => {
-  if (unit === "By") return byteFormatter;
   if (unit === "%") return percentFormatter;
+  if (unit === "arbitrary") return arbitraryFormatter;
+  if (unit === "By") return byteFormatter;
 };
 
 /**

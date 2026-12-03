@@ -11,6 +11,7 @@ import Box from "@mui/material/Box";
 import { HeapProfSamplePlot } from "@/components/plots/HeapProfSample";
 import { HeapSizePlot } from "@/components/plots/HeapSize";
 import * as GcStats from "@/components/plots/GcStats";
+import * as SparkCounters from "@/components/plots/SparkCounters";
 import EventlogLiveIcon from "@/components/EventlogLiveIcon";
 import Typography from "@mui/material/Typography";
 import resolveWebSocketUrl from "@/util/resolveWebSocketUrl";
@@ -22,6 +23,7 @@ import CursorSyncSwitch from "./components/cursorSync/CursorSyncSwitch";
 import ServiceTabs from "./components/ServiceTabs";
 import { styled } from "@mui/material/styles";
 import { ProductivityPlot } from "./components/plots/Productivity";
+import Divider from "@mui/material/Divider";
 
 const sizeOfHeapProfSamplePlot = (
   lg: boolean,
@@ -111,6 +113,43 @@ export default function App() {
                   {/* Productivity */}
                   <Grid size={1}>
                     <ProductivityPlot options={{ hooks }} />
+                  </Grid>
+
+                  <Grid size={{ xs: 1, md: 2 }}>
+                    <Offset />
+                  </Grid>
+
+                  {/* Sparks */}
+                  <Grid
+                    size={{ xs: 1, md: 2 }}
+                    container
+                    spacing={0}
+                    columns={{ xs: 1, md: 2, lg: 3, xl: 4 }}
+                    sx={{ justifyContent: "start", alignItems: "start" }}
+                  >
+                    <Grid size={1}>
+                      <SparkCounters.SparksCreatedPlot options={{ hooks }} />
+                    </Grid>
+                    <Grid size={1}>
+                      <SparkCounters.SparksDudPlot options={{ hooks }} />
+                    </Grid>
+                    <Grid size={1}>
+                      <SparkCounters.SparksOverflowedPlot options={{ hooks }} />
+                    </Grid>
+                    <Grid size={1}>
+                      <SparkCounters.SparksConvertedPlot options={{ hooks }} />
+                    </Grid>
+                    <Grid size={1}>
+                      <SparkCounters.SparksFizzledPlot options={{ hooks }} />
+                    </Grid>
+                    <Grid size={1}>
+                      <SparkCounters.SparksGarbageCollectedPlot
+                        options={{ hooks }}
+                      />
+                    </Grid>
+                    <Grid size={1}>
+                      <SparkCounters.SparksRemainingPlot options={{ hooks }} />
+                    </Grid>
                   </Grid>
                 </Grid>
               </ServiceTabs>

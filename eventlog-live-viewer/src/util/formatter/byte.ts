@@ -24,7 +24,7 @@ const byteFormatter: Formatter = (value) => {
   } else {
     const absBytes = Math.abs(value);
     for (const [base, unit] of byteBaseAndUnit) {
-      if (absBytes >= base) return `${format(value / base, 3)} ${unit}`;
+      if (absBytes >= base) return `${format(value / base, 3)}${unit}`;
     }
     return `${value} B`;
   }
