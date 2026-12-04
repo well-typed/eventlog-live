@@ -1,33 +1,6 @@
-import { format, Formatter } from "../formatter";
+import { Formatter } from "../formatter";
+import siFormatter from "./si";
 
-const byteBaseAndUnit = [
-  "B",
-  "KB",
-  "MB",
-  "GB",
-  "TB",
-  "PB",
-  "EB",
-  "ZB",
-  "YB",
-  "RB",
-  "QB",
-]
-  .entries()
-  .map(([exponent, unit]): [number, string] => [1000 ** exponent, unit])
-  .toArray()
-  .reverse();
-
-const byteFormatter: Formatter = (value) => {
-  if (value === null) {
-    return "--";
-  } else {
-    const absBytes = Math.abs(value);
-    for (const [base, unit] of byteBaseAndUnit) {
-      if (absBytes >= base) return `${format(value / base, 3)}${unit}`;
-    }
-    return `${value} B`;
-  }
-};
+const byteFormatter: Formatter = siFormatter("", "B");
 
 export default byteFormatter;

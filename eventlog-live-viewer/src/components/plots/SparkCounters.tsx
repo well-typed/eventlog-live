@@ -20,7 +20,7 @@ export const SparksCreatedPlot = (props: SparksCreatedProps) => (
     validateAttrs={(attrs) => z.validate(sparksCreatedAttrs, attrs)}
     getSeriesLabel={(attrs) => `Sparks Created (cap ${attrs.capNo})`}
     getSeriesOptions={(label) => ({ label, spanGaps: true })}
-    unit="arbitrary"
+    unit={{ unit: "✨" }}
     options={{
       title: "Sparks Created",
       width: 600,
@@ -49,7 +49,7 @@ export const SparksDudPlot = (props: SparksDudProps) => (
     validateAttrs={(attrs) => z.validate(sparksDudAttrs, attrs)}
     getSeriesLabel={(attrs) => `Sparks Dud (cap ${attrs.capNo})`}
     getSeriesOptions={(label) => ({ label, spanGaps: true })}
-    unit="arbitrary"
+    unit={{ unit: "✨" }}
     options={{
       title: "Sparks Dud",
       width: 600,
@@ -78,7 +78,7 @@ export const SparksOverflowedPlot = (props: SparksOverflowedProps) => (
     validateAttrs={(attrs) => z.validate(sparksOverflowedAttrs, attrs)}
     getSeriesLabel={(attrs) => `Sparks Overflowed (cap ${attrs.capNo})`}
     getSeriesOptions={(label) => ({ label, spanGaps: true })}
-    unit="arbitrary"
+    unit={{ unit: "✨" }}
     options={{
       title: "Sparks Overflowed",
       width: 600,
@@ -107,7 +107,7 @@ export const SparksConvertedPlot = (props: SparksConvertedProps) => (
     validateAttrs={(attrs) => z.validate(sparksConvertedAttrs, attrs)}
     getSeriesLabel={(attrs) => `Sparks Converted (cap ${attrs.capNo})`}
     getSeriesOptions={(label) => ({ label, spanGaps: true })}
-    unit="arbitrary"
+    unit={{ unit: "✨" }}
     options={{
       title: "Sparks Converted",
       width: 600,
@@ -136,7 +136,7 @@ export const SparksFizzledPlot = (props: SparksFizzledProps) => (
     validateAttrs={(attrs) => z.validate(sparksFizzledAttrs, attrs)}
     getSeriesLabel={(attrs) => `Sparks Fizzled (cap ${attrs.capNo})`}
     getSeriesOptions={(label) => ({ label, spanGaps: true })}
-    unit="arbitrary"
+    unit={{ unit: "✨" }}
     options={{
       title: "Sparks Fizzled",
       width: 600,
@@ -167,7 +167,7 @@ export const SparksGarbageCollectedPlot = (
     validateAttrs={(attrs) => z.validate(sparksGarbageCollectedAttrs, attrs)}
     getSeriesLabel={(attrs) => `Sparks GarbageCollected (cap ${attrs.capNo})`}
     getSeriesOptions={(label) => ({ label, spanGaps: true })}
-    unit="arbitrary"
+    unit={{ unit: "✨" }}
     options={{
       title: "Sparks Garbage Collected",
       width: 600,
@@ -196,7 +196,7 @@ export const SparksRemainingPlot = (props: SparksRemainingProps) => (
     validateAttrs={(attrs) => z.validate(sparksRemainingAttrs, attrs)}
     getSeriesLabel={(attrs) => `Sparks Remaining (cap ${attrs.capNo})`}
     getSeriesOptions={(label) => ({ label, spanGaps: true })}
-    unit="arbitrary"
+    unit={{ unit: "✨" }}
     options={{
       title: "Sparks Remaining",
       width: 600,
