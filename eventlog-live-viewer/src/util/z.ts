@@ -79,7 +79,7 @@ export const alignedData = z.strictObject({
 
 export type ViewerTelemetry = z.infer<typeof viewerTelemetry>;
 
-export const viewerTelemetry = z.partialRecord(
+export const viewerTelemetry = z.looseRecord(
   z.literal([
     "heapSize",
     "heapProfSample",
@@ -95,7 +95,7 @@ export const viewerTelemetry = z.partialRecord(
     "sparksGarbageCollected",
     "sparksRemaining",
   ]),
-  z.nullable(alignedData),
+  z.optional(z.nullable(alignedData)),
 );
 
 /* ViewerExportRequest */
