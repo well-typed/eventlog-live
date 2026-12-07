@@ -12,6 +12,7 @@ module GHC.Eventlog.Live.Machine.Core (
   HasTickInfo,
   Tick (Item, Tick, TickWithInfo, tickInfo),
   toMaybe,
+  withTick,
   fanoutTick,
   batchByTickList,
   batchByTicksList,
@@ -59,6 +60,7 @@ import Data.Maybe (fromMaybe)
 import Data.Semigroup (Max (..))
 import Data.Traversable (for)
 import Data.Void (Void)
+import Data.Word (Word64)
 
 {- $setup
 >>> :set -XFlexibleContexts
@@ -160,6 +162,61 @@ pattern TickWithInfo{tickInfo} <- (toTickInfo -> Just tickInfo)
     TickWithInfo tickInfo = withTickInfo tickInfo Tick
 
 {-# COMPLETE Item, TickWithInfo #-}
+
+{- |
+Batch a stream of inputs into t`Tick` based on their `Word64` timestamps.
+
+==== __Examples__
+
+>>> run $ withTick 3 id <~ source [0..10]
+[Tick,Item 0,Item 1,Item 2,Item 3,Tick,Item 4,Item 5,Item 6,Item 7,Item 8,Tick,Item 9,Item 10]
+-}
+withTick ::
+  forall m a.
+  (Monad m) =>
+  Word64 ->
+  (a -> Word64) ->
+  ProcessT m a (Tick a)
+withTick flushInterval getTime =
+  construct $ do
+    let tickInfo = TickInfo{tick = 0}
+    yield (TickWithInfo tickInfo)
+    start (next tickInfo)
+ where
+  next :: TickInfo -> TickInfo
+  next tickInfo = TickInfo{tick = tickInfo.tick + 1}
+
+  start :: TickInfo -> PlanT (Is a) (Tick a) m Void
+  start tickInfo =
+    await >>= \a -> do
+      yield (Item a)
+      continue tickInfo (getTime a)
+
+  continue :: TickInfo -> Word64 -> PlanT (Is a) (Tick a) m Void
+  continue tickInfo earliestTime =
+    await >>= \a -> do
+      let currentTime = getTime a
+      -- If the current input's time precedes the earliest time...
+      if currentTime < earliestTime
+        then do
+          -- ...yield the item and continue with the current time.
+          yield (Item a)
+          continue tickInfo currentTime
+        else
+          -- ...otherwise, if the difference does not exceed the flush interval...
+          if currentTime - earliestTime <= flushInterval
+            then do
+              -- ...yield the item and continue with the earliest time.
+              yield (Item a)
+              continue tickInfo earliestTime
+            else do
+              -- Otherwise, the difference exceeds the flush interval, so...
+              -- ...yield a tick...
+              yield (TickWithInfo tickInfo)
+              -- ...yield the item...
+              yield (Item a)
+              -- ...and restart with the next tick info.
+              start (next tickInfo)
 
 {- |
 Variant of `fanout` for processes that act on t`Tick` streams.
