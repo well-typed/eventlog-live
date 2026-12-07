@@ -118,6 +118,26 @@ function ServiceDashboard(): React.JSX.Element {
             <Grid size={1}>
               <ProductivityPlot options={{ hooks }} />
             </Grid>
+          </Grid>
+        </AccordionDetails>
+      </Accordion>
+
+      {/* Sparks */}
+      <Accordion>
+        <AccordionSummary
+          expandIcon={<ArrowDropDown />}
+          aria-controls={`${id}-panel-sparks-content`}
+          id={`${id}-panel-sparks-header`}
+        >
+          <Typography variant="h4">Sparks</Typography>
+        </AccordionSummary>
+        <AccordionDetails>
+          <Grid
+            container
+            spacing={0}
+            columns={{ xs: 1, md: 2, lg: 3, xl: 4 }}
+            sx={{ justifyContent: "start", alignItems: "start" }}
+          >
             <Grid size={1}>
               <SparkCounters.SparksCreatedPlot options={{ hooks }} />
             </Grid>
