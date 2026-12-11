@@ -20,11 +20,9 @@ module GHC.Eventlog.Live.Machine.WithMetaData (
 ) where
 
 import Control.Applicative (Alternative (..), asum)
-import Control.Monad (unless)
 import Control.Monad.IO.Class (MonadIO)
 import Control.Monad.Trans.Class (MonadTrans (..))
 import Control.Monad.Trans.Reader (ReaderT (..), ask)
-import Data.Foldable (for_)
 import Data.List qualified as L
 import Data.List.NonEmpty qualified as NE
 import Data.Machine (Is, ProcessT, await, fitM, prepended, preplan, (~>))
@@ -39,13 +37,33 @@ import GHC.Eventlog.Live.Types.Attribute ((~=))
 import GHC.Eventlog.Live.Types.HeapProfBreakdown (HeapProfBreakdown)
 import GHC.Eventlog.Live.Types.Resource (Resource (..))
 import GHC.Eventlog.Live.Types.Time (TimeUnixNano)
+import GHC.Exts (inline)
 import GHC.IsList (IsList (..))
 import GHC.RTS.Events (Event (..), EventInfo, PID)
 import GHC.RTS.Events qualified as E
 import System.FilePath (splitPath)
 
 -------------------------------------------------------------------------------
--- Start time
+-- Run machines with gathered metadata
+
+{- |
+This machine processes events to gather metadata,
+then continues as the given process run with metadata.
+-}
+runWithMetaDataM ::
+  (Monad m) =>
+  Logger m ->
+  (i -> Maybe Event) ->
+  ProcessT (WithMetaDataT m) i o ->
+  ProcessT m i o
+runWithMetaDataM logger getEvent processor =
+  preplan $
+    getMetaData logger getEvent >>= \(metadata, buffer) -> do
+      lift . logDebug logger $
+        "Collected program metadata " <> T.show metadata <> "; buffered " <> T.show (length buffer) <> " non-init events."
+      pure $
+        prepended buffer
+          ~> fitM (\action -> runReaderT action.runWithMetaDataT metadata) processor
 
 {- |
 Program metadata.
@@ -83,64 +101,82 @@ data MetaData = MetaData
 Gathers `MetaData` and yields a `MetaData` record and a buffer of events, then stops.
 -}
 getMetaData ::
+  forall m i x.
   (Monad m) =>
   Logger m ->
   (i -> Maybe Event) ->
   PlanT (Is i) x m (MetaData, [i])
 getMetaData logger getEvent = start mempty []
  where
-  start partial buffer =
-    await >>= \i -> case E.evSpec <$> getEvent i of
-      Just E.HeapInfoGHC{..} -> do
-        let heapInfo = mempty{maybeHeapInfo = Just HeapInfo{..}}
-        start (partial <> heapInfo) buffer
-      Just E.HeapProfBegin{..} -> do
-        let heapProfInfo = mempty{maybeHeapProfInfo = Just HeapProfInfo{..}}
-        start (partial <> heapProfInfo) buffer
-      Just E.OsProcessPid{..} -> do
-        let processId = mempty{maybeProcessId = Just pid}
-        start (partial <> processId) buffer
-      Just E.OsProcessParentPid{..} -> do
-        let parentProcessId = mempty{maybeParentProcessId = Just ppid}
-        start (partial <> parentProcessId) buffer
-      Just E.ProgramArgs{..} -> do
-        let programArgs = mempty{maybeProgramArgs = Just args}
-        start (partial <> programArgs) buffer
-      Just E.ProgramEnv{..} -> do
-        let programEnv = mempty{maybeProgramEnv = Just env}
-        start (partial <> programEnv) buffer
-      Just E.RtsIdentifier{..} -> do
-        let rtsIdentifier = mempty{maybeRtsIdentifier = Just rtsident}
-        start (partial <> rtsIdentifier) buffer
-      Just E.WallClockTime{..} -> do
-        -- ...construct the singleton partial metadata for start time...
-        --
-        -- NOTE: This will start overflowing on Sunday, 21 July 2554
-        --       23:34:33, UTC. Hey! What's your life like there?
-        --
-        let !startTimeUnixNano = sec * 1_000_000_000 + fromIntegral nsec
-        let !wallClockTime = mempty{maybeStartTimeUnixNano = Just startTimeUnixNano}
-        -- ...and combine it with the buffered partial metadata...
-        start (partial <> wallClockTime) buffer
-      maybeEventInfo
-        | -- If the input is some non-init event and the metadata is complete...
-          maybe False (not . isInit) maybeEventInfo
-        , Just metadata <- toMetaData partial ->
-            -- ...yield all the buffered events...[
-            pure (metadata, reverse buffer)
-        | -- Otherwise, the metadata is incomplete, so...
-          otherwise -> do
-            -- ...if the input is some non-init event, worry about it...
-            for_ maybeEventInfo $ \ev ->
-              unless (isInit ev) . lift . logWarn logger $ do
-                let required = "[" <> T.intercalate ", " (missingRequired partial) <> "]"
-                let optional = "[" <> T.intercalate ", " (missingOptional partial) <> "]"
-                mconcat
-                  [ "Received non-init event prior to required init event(s) " <> required
-                  , " and optional init events " <> optional <> ": " <> T.show ev
-                  ]
-            -- ...buffer the input and wait for the missing init event...
-            start partial (i : buffer)
+  start :: PartialMetaData -> [i] -> PlanT (Is i) x m (MetaData, [i])
+  start partial bufferRev =
+    await >>= \i ->
+      -- Get the event from the input.
+      case inline getEvent i of
+        -- If the input has no event...
+        Nothing ->
+          -- ...buffer the input and continue.
+          -- TODO: Should we re-emit inputs without events immediately?
+          start partial (i : bufferRev)
+        -- If the input has an event...
+        Just ev
+          | -- ...and the event is an init event...
+            let evSpec = E.evSpec ev
+          , isInit evSpec -> case toPartialMetaData evSpec of
+              -- ...and the event contains metadata...
+              Just partial' ->
+                -- ...swallow the event, update the metadata, and continue.
+                start (partial <> partial') bufferRev
+              -- ...but the event does not contain metadata...
+              Nothing ->
+                -- ...buffer the event and continue.
+                start partial (i : bufferRev)
+          | -- ...but the input is not an init event...
+            otherwise -> case toMetaData partial of
+              -- ...and the metadata is complete...
+              Just metadata ->
+                -- ...return the metadata and the buffer.
+                pure (metadata, reverse bufferRev)
+              -- ...but the metadata is not complete...
+              Nothing -> do
+                -- ...worry a bit at the user...
+                lift (logMissingMetaData logger partial (E.evSpec ev))
+                -- ...buffer the input and continue.
+                start partial (i : bufferRev)
+
+{- |
+Get `PartialMetaData` metadata from an `Event`.
+
+If this function returns `PartialMetaData`, exactly one field holds a value.
+This is intended to avoid endless pointwise merges of empty `PartialMetaData`,
+since there are only a few init events with metadata, but there may be hundreds
+or thousands of IPE or cost-centre declarations.
+-}
+toPartialMetaData :: EventInfo -> Maybe PartialMetaData
+toPartialMetaData = \case
+  E.HeapInfoGHC{..} ->
+    Just mempty{maybeHeapInfo = Just HeapInfo{..}}
+  E.HeapProfBegin{..} ->
+    Just mempty{maybeHeapProfInfo = Just HeapProfInfo{..}}
+  E.OsProcessPid{..} ->
+    Just mempty{maybeProcessId = Just pid}
+  E.OsProcessParentPid{..} ->
+    Just mempty{maybeParentProcessId = Just ppid}
+  E.ProgramArgs{..} ->
+    Just mempty{maybeProgramArgs = Just args}
+  E.ProgramEnv{..} ->
+    Just mempty{maybeProgramEnv = Just env}
+  E.RtsIdentifier{..} ->
+    Just mempty{maybeRtsIdentifier = Just rtsident}
+  E.WallClockTime{..} ->
+    -- ...construct the singleton partial metadata for start time...
+    --
+    -- NOTE: This will start overflowing on Sunday, 21 July 2554
+    --       23:34:33, UTC. Hey! What's your life like there?
+    --
+    let !startTimeUnixNano = sec * 1_000_000_000 + fromIntegral nsec
+     in Just mempty{maybeStartTimeUnixNano = Just startTimeUnixNano}
+  _otherwise -> Nothing
 
 {- |
 A monad transformer that carries a `MetaData` value.
@@ -169,24 +205,6 @@ Compute the wall clock time for an event in nanoseconds.
 -}
 getTimeUnixNano :: MetaData -> Event -> TimeUnixNano
 getTimeUnixNano meta ev = meta.startTimeUnixNano + ev.evTime
-
-{- |
-@`runWithMetaDataM` logger proc@ gathers `MetaData`
--}
-runWithMetaDataM ::
-  (Monad m) =>
-  Logger m ->
-  (i -> Maybe Event) ->
-  ProcessT (WithMetaDataT m) i o ->
-  ProcessT m i o
-runWithMetaDataM logger getEvent processor =
-  preplan $
-    getMetaData logger getEvent >>= \(metadata, buffer) -> do
-      lift . logDebug logger $
-        "Collected program metadata " <> T.show metadata <> "; buffered " <> T.show (length buffer) <> " non-init events."
-      pure $
-        prepended buffer
-          ~> fitM (\action -> runReaderT action.runWithMetaDataT metadata) processor
 
 --------------------------------------------------------------------------------
 -- Init Events
@@ -355,20 +373,38 @@ inferResource MetaData{..} =
     parts <- NE.nonEmpty . splitPath . T.unpack $ path
     pure $ NE.last parts
 
-missingRequired :: PartialMetaData -> [Text]
-missingRequired PartialMetaData{..} =
-  concat
-    [ ["WallClockTime" | isNothing maybeStartTimeUnixNano]
-    , ["OsProcessPid" | isNothing maybeProcessId]
-    , ["ProgramArgs" | isNothing maybeProgramArgs]
-    , ["RtsIdentifier" | isNothing maybeRtsIdentifier]
-    ]
+{- |
+Emit a warning that states that a non-init event was received before the
+metadata was finished, which lists the missing required and optional fields.
+-}
+logMissingMetaData ::
+  Logger m ->
+  PartialMetaData ->
+  EventInfo ->
+  m ()
+logMissingMetaData logger partial evSpec =
+  logWarn logger $ do
+    let required = "[" <> T.intercalate ", " missingRequired <> "]"
+    let optional = "[" <> T.intercalate ", " missingOptional <> "]"
+    mconcat
+      [ "Received non-init event prior to required init event(s) " <> required
+      , " and optional init events " <> optional <> ": " <> T.show evSpec
+      ]
+ where
+  missingRequired :: [Text]
+  missingRequired =
+    concat
+      [ ["WallClockTime" | isNothing partial.maybeStartTimeUnixNano]
+      , ["OsProcessPid" | isNothing partial.maybeProcessId]
+      , ["ProgramArgs" | isNothing partial.maybeProgramArgs]
+      , ["RtsIdentifier" | isNothing partial.maybeRtsIdentifier]
+      ]
 
-missingOptional :: PartialMetaData -> [Text]
-missingOptional PartialMetaData{..} =
-  concat
-    [ ["OsProcessParentPid" | isNothing maybeParentProcessId]
-    , ["ProgramEnv" | isNothing maybeProgramEnv]
-    , ["HeapInfoGHC" | isNothing maybeHeapInfo]
-    , ["HeapProfBegin" | isNothing maybeHeapProfInfo]
-    ]
+  missingOptional :: [Text]
+  missingOptional =
+    concat
+      [ ["OsProcessParentPid" | isNothing partial.maybeParentProcessId]
+      , ["ProgramEnv" | isNothing partial.maybeProgramEnv]
+      , ["HeapInfoGHC" | isNothing partial.maybeHeapInfo]
+      , ["HeapProfBegin" | isNothing partial.maybeHeapProfInfo]
+      ]
