@@ -47,23 +47,37 @@ import System.FilePath (splitPath)
 -- Run machines with gathered metadata
 
 {- |
-This machine processes events to gather metadata,
-then continues as the given process run with metadata.
+@`runWithMetaDataM` logger getEvent callback process@ processes the events in
+its input to gather metadata, and when it completes the metadata, it calls the
+@callback@ hook with the completed metadata and continues as @process@ with
+access to the completed metadata.
 -}
 runWithMetaDataM ::
   (Monad m) =>
+  -- | The logger.
   Logger m ->
+  -- | The function to get an `Event` from an input.
   (i -> Maybe Event) ->
+  -- | The callback to run when the metadata is completed.
+  (MetaData -> m ()) ->
+  -- | The continuation of this process.
   ProcessT (WithMetaDataT m) i o ->
   ProcessT m i o
-runWithMetaDataM logger getEvent processor =
+runWithMetaDataM logger getEvent callback process =
   preplan $
+    -- Gather metadata from the input events.
     getMetaData logger getEvent >>= \(metadata, buffer) -> do
+      -- Report that metadata collection has completed.
       lift . logDebug logger $
         "Collected program metadata " <> T.show metadata <> "; buffered " <> T.show (length buffer) <> " non-init events."
+      -- Call the callback hook with the completed metadata.
+      lift (callback metadata)
+      -- Continue as the given process...
       pure $
+        -- ...prepending the buffered inputs to its input...
         prepended buffer
-          ~> fitM (\action -> runReaderT action.runWithMetaDataT metadata) processor
+          -- ...and run with access to the metadata.
+          ~> fitM (`runWithMetaDataT` metadata) process
 
 {- |
 Program metadata.
@@ -181,12 +195,19 @@ toPartialMetaData = \case
 {- |
 A monad transformer that carries a `MetaData` value.
 -}
-newtype WithMetaDataT m a = WithMetaDataT {runWithMetaDataT :: ReaderT MetaData m a}
+newtype WithMetaDataT m a = WithMetaDataT {unWithMetaDataT :: ReaderT MetaData m a}
   deriving newtype (Functor)
   deriving newtype (Applicative)
   deriving newtype (Monad)
   deriving newtype (MonadIO)
   deriving newtype (MonadTrans)
+
+{- |
+Provide `MetaData` to an action in `WithMetaDataT`.
+-}
+runWithMetaDataT :: WithMetaDataT m a -> MetaData -> m a
+runWithMetaDataT wma = runReaderT wma.unWithMetaDataT
+{-# INLINE runWithMetaDataT #-}
 
 {- |
 Get the `MetaData` value in a `WithMetaDataT` monad.
