@@ -7,19 +7,19 @@
     "processors": {
       "type": "object",
       "properties": {
-        "defaults": { "#ref": "#/definitions/processor_defaults" },
+        "defaults": { "$ref": "#/definitions/processor_defaults" },
         "logs": {
           "type": "object",
-          "defaults": { "#ref": "#/definitions/log_defaults" },
-          "thread_label": { "#ref": "#/definitions/log" },
-          "user_marker": { "#ref": "#/definitions/log" },
-          "user_message": { "#ref": "#/definitions/log" },
-          "internal_log_message": { "#ref": "#/definitions/log" }
+          "defaults": { "$ref": "#/definitions/log_defaults" },
+          "thread_label": { "$ref": "#/definitions/log" },
+          "user_marker": { "$ref": "#/definitions/log" },
+          "user_message": { "$ref": "#/definitions/log" },
+          "internal_log_message": { "$ref": "#/definitions/log" }
         },
         "metrics": {
           "type": "object",
           "properties": {
-            "defaults": { "#ref": "#/definitions/metric_defaults" },
+            "defaults": { "$ref": "#/definitions/metric_defaults" },
             "blocks_size": { "$ref": "#/definitions/metric" },
             "capability_usage": { "$ref": "#/definitions/metric" },
             "heap_allocated": { "$ref": "#/definitions/metric" },
@@ -55,7 +55,7 @@
         "traces": {
           "type": "object",
           "properties": {
-            "defaults": { "#ref": "#/definitions/trace_defaults" },
+            "defaults": { "$ref": "#/definitions/trace_defaults" },
             "capability_usage": { "$ref": "#/definitions/trace" },
             "thread_state": { "$ref": "#/definitions/trace" }
           },
@@ -64,7 +64,7 @@
         "profiles": {
           "type": "object",
           "properties": {
-            "defaults": { "#ref": "#/definitions/profile_defaults" },
+            "defaults": { "$ref": "#/definitions/profile_defaults" },
             "call_stack_profile": { "$ref": "#/definitions/profile" },
             "cost_centre_stack_profile": { "$ref": "#/definitions/profile" }
           },
