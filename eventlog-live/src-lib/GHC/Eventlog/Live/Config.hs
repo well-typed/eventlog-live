@@ -13,8 +13,6 @@ module GHC.Eventlog.Live.Config (
   Config (..),
   readConfigFile,
   prettyConfig,
-  FullConfig (..),
-  toFullConfig,
 
   -- ** Processor configuration types
   Processors (..),
@@ -26,7 +24,7 @@ module GHC.Eventlog.Live.Config (
   -- *** Log processor configuration types
   Logs (..),
   IsLogProcessorConfig,
-  shouldExportLogs,
+  shouldProcessLogs,
   ThreadLabelLog (..),
   UserMarkerLog (..),
   UserMessageLog (..),
@@ -35,7 +33,7 @@ module GHC.Eventlog.Live.Config (
   -- *** Metric processor configuration types
   Metrics (..),
   IsMetricProcessorConfig,
-  shouldExportMetrics,
+  shouldProcessMetrics,
   HeapAllocatedMetric (..),
   BlocksSizeMetric (..),
   HeapSizeMetric (..),
@@ -69,14 +67,14 @@ module GHC.Eventlog.Live.Config (
   -- *** Trace processor configuration types
   Traces (..),
   IsTraceProcessorConfig,
-  shouldExportTraces,
+  shouldProcessTraces,
   CapabilityUsageSpan (..),
   ThreadStateSpan (..),
 
   -- *** Profiler processor configuration types
   Profiles (..),
   IsProfileProcessorConfig,
-  shouldExportProfiles,
+  shouldProcessProfiles,
   CallStackProfile (..),
   CostCentreStackProfile (..),
 
@@ -89,16 +87,9 @@ module GHC.Eventlog.Live.Config (
   processorAggregationBatches,
   maximumAggregationBatches,
 
-  -- *** Export strategy
-  ExportStrategy (..),
-  toExportBatches,
-  processorExportStrategy,
-  processorExportBatches,
-  maximumExportBatches,
-
-  -- *** Batch interval
-  toBatchIntervalMs,
-  toBatches,
+  -- *** Tick interval
+  toTickIntervalMicro,
+  toTicks,
 
   -- * Default configuration file
   defaultConfigByteString,
@@ -149,24 +140,6 @@ Pretty-print a `Config` to YAML.
 -}
 prettyConfig :: Config -> Text
 prettyConfig = Yaml.encodeText
-
-{- |
-Create a full configuration.
--}
-toFullConfig ::
-  -- | The @--eventlog-flush-interval@ in seconds.
-  Double ->
-  -- | The @--eventlog-flush-interval-leniency@ multiplier.
-  Double ->
-  -- | The user configuration.
-  Config ->
-  FullConfig
-toFullConfig eventlogFlushIntervalS eventlogFlushIntervalLeniency config =
-  FullConfig{..}
- where
-  eventlogFlushIntervalWithLeniencyS = eventlogFlushIntervalS * eventlogFlushIntervalLeniency
-  batchIntervalMs = toBatchIntervalMs eventlogFlushIntervalWithLeniencyS config
-  eventlogFlushIntervalX = toBatches batchIntervalMs eventlogFlushIntervalWithLeniencyS
 
 -------------------------------------------------------------------------------
 -- Default Instances
@@ -366,19 +339,19 @@ Get the user-specified processor configuration.
 userProcessorConfig ::
   (Processors -> Maybe processorGroup) ->
   (processorGroup -> Maybe processorConfig) ->
-  FullConfig ->
+  Config ->
   Maybe processorConfig
-userProcessorConfig group processor fullConfig =
-  processor =<< group =<< fullConfig.config.processors
+userProcessorConfig group processor config =
+  processor =<< group =<< config.processors
 
 {- |
 Get whether or not a processor is enabled.
 -}
 processorEnabled ::
-  (HasField "export" processorConfig (Maybe ExportStrategy)) =>
+  (HasField "enabled" processorConfig (Maybe Bool)) =>
   (Processors -> Maybe processorGroup) ->
   (processorGroup -> Maybe processorConfig) ->
-  FullConfig ->
+  Config ->
   Bool
 processorEnabled group processor =
   isEnabled . userProcessorConfig group processor
@@ -391,7 +364,7 @@ processorDescription ::
   (Default b, HasField "description" b (Maybe Text)) =>
   (Processors -> Maybe a) ->
   (a -> Maybe b) ->
-  FullConfig ->
+  Config ->
   Maybe Text
 processorDescription group processor =
   (.description) . fromMaybe (def :: b) . userProcessorConfig group processor
@@ -404,7 +377,7 @@ processorName ::
   (HasCallStack, Show b, Default b, HasField "name" b (Maybe Text)) =>
   (Processors -> Maybe a) ->
   (a -> Maybe b) ->
-  FullConfig ->
+  Config ->
   Text
 processorName group processor =
   fromMaybe defaultName . ((.name) <=< userProcessorConfig group processor)
@@ -424,7 +397,7 @@ processorAggregationStrategy ::
   (Default b, HasField "aggregate" b (Maybe AggregationStrategy)) =>
   (Processors -> Maybe a) ->
   (a -> Maybe b) ->
-  FullConfig ->
+  Config ->
   Maybe AggregationStrategy
 processorAggregationStrategy group field =
   (.aggregate) . fromMaybe def . userProcessorConfig group field
@@ -434,24 +407,23 @@ Convert an `AggregationStrategy` to a number of batches.
 
 __Precondition:__
 If the aggregation strategy is defined in seconds,
-then the batch interval should divide this duration.
+then the tick interval should divide this duration.
 -}
 toAggregationBatches ::
-  -- | The batch interval in milliseconds.
+  -- | The tick interval in microseconds.
   Int ->
-  -- | The @--eventlog-flush-interval@ in /batches/.
+  -- | The number of /ticks/ per eventlog flush.
   Int ->
   -- | The aggregation strategy.
   Maybe AggregationStrategy ->
   Int
-toAggregationBatches batchIntervalMs eventlogFlushIntervalX = \case
+toAggregationBatches tickIntervalMicro ticksPerFlush = \case
   -- If the setting is '60s' this means 60 seconds.
-  Just (AggregationStrategyDuration DurationBySeconds{..}) -> toMilli seconds `div` batchIntervalMs
-  -- If the setting is '60x' this means 60 times the /eventlog flush interval/,
-  -- not the interal batch interval.
-  Just (AggregationStrategyDuration DurationByBatches{..}) -> batches * eventlogFlushIntervalX
+  Just (AggregationStrategyDuration DurationBySeconds{..}) -> toMicro seconds `div` tickIntervalMicro
+  -- If the setting is '60x' this means 60 times the /eventlog flush interval/, not the interal tick interval.
+  Just (AggregationStrategyDuration DurationByBatches{..}) -> batches * ticksPerFlush
   -- If the setting is 'true' this means '1x', i.e., /eventlog flush interval/.
-  Just AggregationStrategyBool{..} | isOn -> eventlogFlushIntervalX
+  Just AggregationStrategyBool{..} | isOn -> ticksPerFlush
   -- If the setting is absent or 'false' this means /do not aggregate/.
   Nothing -> 0
   Just AggregationStrategyBool{..} -> assert (not isOn) 0
@@ -461,21 +433,28 @@ Get the aggregation strategy corresponding to a metric processor.
 -}
 processorAggregationBatches ::
   (Default b, HasField "aggregate" b (Maybe AggregationStrategy)) =>
+  -- | The tick interval in microseconds.
+  Int ->
+  -- | The number of /ticks/ per eventlog flush.
+  Int ->
   -- | The accessor for the sub-group of processors.
   (Processors -> Maybe a) ->
   -- | The accessor for the individual processor.
   (a -> Maybe b) ->
-  -- | The full configuration.
-  FullConfig ->
+  -- | The configuration.
+  Config ->
   Int
-processorAggregationBatches group field fullConfig =
-  toAggregationBatches fullConfig.batchIntervalMs fullConfig.eventlogFlushIntervalX $
-    processorAggregationStrategy group field fullConfig
+processorAggregationBatches tickIntervalMicro ticksPerFlush group field config =
+  toAggregationBatches tickIntervalMicro ticksPerFlush $
+    processorAggregationStrategy group field config
 
 {- |
 Get all aggregation strategies.
+
+TODO: Differentiate between internal and external metrics.
 -}
 allAggregationStrategies ::
+  -- | The configuration.
   Config ->
   [AggregationStrategy]
 allAggregationStrategies =
@@ -485,130 +464,56 @@ allAggregationStrategies =
 Get the largest aggregation strategy in batches.
 -}
 maximumAggregationBatches ::
-  FullConfig ->
-  Int
-maximumAggregationBatches fullConfig =
-  maximum . fmap (toAggregationBatches fullConfig.batchIntervalMs fullConfig.eventlogFlushIntervalX . Just) $
-    allAggregationStrategies fullConfig.config
-
---------------------------------------------------------------------------------
--- Export Strategy
-
-{- |
-Get the export strategy corresponding to a processor.
--}
-processorExportStrategy ::
-  (Default b, HasField "export" b (Maybe ExportStrategy)) =>
-  (Processors -> Maybe a) ->
-  (a -> Maybe b) ->
-  FullConfig ->
-  Maybe ExportStrategy
-processorExportStrategy group field =
-  (.export) . fromMaybe def . userProcessorConfig group field
-
-{- |
-Convert an `ExportStrategy` to a number of batches.
-
-__Precondition:__
-If the export strategy is defined in seconds,
-then the batch interval should divide this duration.
--}
-toExportBatches ::
-  -- | The batch interval in milliseconds.
+  -- | The tick interval in microseconds.
   Int ->
-  -- | The @--eventlog-flush-interval@ in /batches/.
+  -- | The number of /ticks/ per eventlog flush.
   Int ->
-  -- | The export strategy.
-  Maybe ExportStrategy ->
-  Int
-toExportBatches batchIntervalMs eventlogFlushIntervalX = \case
-  -- If the setting is '60s' this means 60 seconds.
-  Just (ExportStrategyDuration DurationBySeconds{..}) -> toMilli seconds `div` batchIntervalMs
-  -- If the setting is '60x' this means 60 times the /eventlog flush interval/,
-  -- not the interal batch interval.
-  Just (ExportStrategyDuration DurationByBatches{..}) -> batches * eventlogFlushIntervalX
-  -- If the setting is 'true' this means '1x', i.e., /eventlog flush interval/.
-  Just ExportStrategyBool{..} | isOn -> eventlogFlushIntervalX
-  -- If the setting is absent or 'false' this means /do not aggregate/.
-  Nothing -> 0
-  Just ExportStrategyBool{..} -> assert (not isOn) 0
-
-{- |
-Get the export strategy corresponding to processor in batches.
--}
-processorExportBatches ::
-  (Default b, HasField "export" b (Maybe ExportStrategy)) =>
-  (Processors -> Maybe a) ->
-  (a -> Maybe b) ->
-  FullConfig ->
-  Int
-processorExportBatches group field fullConfig =
-  toExportBatches fullConfig.batchIntervalMs fullConfig.eventlogFlushIntervalX $
-    processorExportStrategy group field fullConfig
-
-{- |
-Get all export strategies.
--}
-allExportStrategies ::
+  -- | The configuration.
   Config ->
-  [ExportStrategy]
-allExportStrategies =
-  catMaybes . with (.processors) (forEachProcessor ((.export) =<<))
-
-{- |
-Get the largest export strategy in batches.
--}
-maximumExportBatches ::
-  FullConfig ->
   Int
-maximumExportBatches fullConfig =
-  maximum . fmap (toExportBatches fullConfig.batchIntervalMs fullConfig.eventlogFlushIntervalX . Just) $
-    allExportStrategies fullConfig.config
+maximumAggregationBatches tickIntervalMicro ticksPerFlush config =
+  maximum . fmap (toAggregationBatches tickIntervalMicro ticksPerFlush . Just) $
+    allAggregationStrategies config
 
 -------------------------------------------------------------------------------
 -- Batch Interval
 
 {- |
-Get the batch interval such that all user-specified intervals can be respected.
+Get the tick interval in microseconds such that all user-specified intervals can be respected.
 -}
-toBatchIntervalMs ::
+toTickIntervalMicro ::
   -- | The @--eventlog-flush-interval@.
   Double ->
   -- | The configuration.
   Config ->
   Int
-toBatchIntervalMs eventlogFlushIntervalS config =
-  (.getGCD) . sconcat . fmap GCD $
-    eventlogFlushIntervalMs :| aggregationIntervalsMs <> exportIntervalsMs
+toTickIntervalMicro eventlogFlushIntervalS config =
+  (.getGCD) (sconcat (GCD <$> (eventlogFlushIntervalMicro :| aggregationIntervalsMicro)))
  where
   -- TODO: Check if any intervals round to 0ms.
-  eventlogFlushIntervalMs =
-    toMilli eventlogFlushIntervalS
-  aggregationIntervalsMs =
-    mapMaybe (fmap toMilli . toAggregationSeconds) . allAggregationStrategies $ config
-  exportIntervalsMs =
-    mapMaybe (fmap toMilli . toExportSeconds) . allExportStrategies $ config
+  eventlogFlushIntervalMicro = toMicro eventlogFlushIntervalS
+  aggregationIntervalsMicro = mapMaybe (fmap toMicro . toAggregationSeconds) (allAggregationStrategies config)
 
 {- |
-Get the relevant interval in batches.
+Get the number of /ticks/ per the given interval.
 
-__Precondition:__ The batch interval divides the relevant interval.
+__Precondition:__ The tick interval divides the relevant interval.
 -}
-toBatches ::
-  -- | The batch interval in milliseconds.
+toTicks ::
+  -- | The tick interval in microseconds.
   Int ->
-  -- | The relevant interval in seconds.
+  -- | The interval in seconds.
   Double ->
   Int
-toBatches batchIntervalMs intervalS =
-  toMilli intervalS `div` batchIntervalMs
+toTicks tickIntervalMicro intervalS =
+  toMicro intervalS `div` tickIntervalMicro
 
 -------------------------------------------------------------------------------
 -- Exporters
 -------------------------------------------------------------------------------
 
-shouldExportLogs :: FullConfig -> Bool
-shouldExportLogs =
+shouldProcessLogs :: Config -> Bool
+shouldProcessLogs =
   getAny
     . with
       (.processors)
@@ -616,10 +521,9 @@ shouldExportLogs =
           (.logs)
           (mconcat . forEachLogProcessor (Any . isEnabled))
       )
-    . (.config)
 
-shouldExportMetrics :: FullConfig -> Bool
-shouldExportMetrics =
+shouldProcessMetrics :: Config -> Bool
+shouldProcessMetrics =
   getAny
     . with
       (.processors)
@@ -627,10 +531,9 @@ shouldExportMetrics =
           (.metrics)
           (mconcat . forEachMetricProcessor (Any . isEnabled))
       )
-    . (.config)
 
-shouldExportTraces :: FullConfig -> Bool
-shouldExportTraces =
+shouldProcessTraces :: Config -> Bool
+shouldProcessTraces =
   getAny
     . with
       (.processors)
@@ -638,10 +541,9 @@ shouldExportTraces =
           (.traces)
           (mconcat . forEachTraceProcessor (Any . isEnabled))
       )
-    . (.config)
 
-shouldExportProfiles :: FullConfig -> Bool
-shouldExportProfiles =
+shouldProcessProfiles :: Config -> Bool
+shouldProcessProfiles =
   getAny
     . with
       (.processors)
@@ -649,7 +551,6 @@ shouldExportProfiles =
           (.profiles)
           (mconcat . forEachProfileProcessor (Any . isEnabled))
       )
-    . (.config)
 
 -------------------------------------------------------------------------------
 -- Functors for processor configurations
@@ -778,10 +679,11 @@ with = flip ((.) . foldMap)
 
 {- |
 Internal helper.
+
 Convert seconds to milliseconds.
 -}
-toMilli :: Double -> Int
-toMilli seconds = round (seconds * 1_000)
+toMicro :: Double -> Int
+toMicro seconds = round (seconds * 1_000_000)
 
 {- |
 Internal helper.
