@@ -9,7 +9,6 @@ Portability : portable
 module GHC.Eventlog.Live.Config.Types (
   -- * Configuration type
   Config (..),
-  FullConfig (..),
 
   -- ** Processor configuration types
   Processors (..),
@@ -88,21 +87,6 @@ import Text.Read (readEither)
 import Yamlet (FromYaml (..), ToYaml (..))
 import Yamlet qualified as Yaml
 import Data.Maybe (fromMaybe)
-
-{- |
-The extended configuration with derived fields.
--}
-data FullConfig = FullConfig
-  { batchIntervalMs :: !Int
-  -- ^ The batch interval in milliseconds.
-  , eventlogFlushIntervalX :: !Int
-  -- ^ The @--eventlog-flush-interval@ in /batches/.
-  , eventlogFlushIntervalS :: !Double
-  -- ^ The @--eventlog-flush-interval@ in /seconds/ as passed to this program.
-  , eventlogFlushIntervalLeniency :: !Double
-  -- ^ The @--eventlog-flush-interval-leniency@ as passed to this program.
-  , config :: !Config
-  }
 
 {- |
 The configuration for @eventlog-live@.
