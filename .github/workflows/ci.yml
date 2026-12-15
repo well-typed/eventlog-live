@@ -420,6 +420,28 @@ jobs:
           PRETTIER: "npm exec --yes --package=prettier@${{ steps.dev-dependencies.outputs.prettier }} prettier --"
 
   #############################################################################
+  # Lint with AJV
+  #############################################################################
+
+  lint-ajv:
+    name: "Lint with AJV"
+    runs-on: "ubuntu-latest"
+    steps:
+      - name: 📥 Checkout repository
+        uses: actions/checkout@v7
+        with:
+          submodules: true
+
+      - name: 🗄️ Read dev-dependencies
+        run: cat "./scripts/dev-dependencies.txt" >> "$GITHUB_OUTPUT"
+        id: dev-dependencies
+
+      - name: 🎗️ Lint with AJV
+        run: ./scripts/lint-ajv.sh
+        env:
+          PRETTIER: "npm exec --yes --package=ajv-cli@${{ steps.dev-dependencies.outputs.ajv }} ajv --"
+
+  #############################################################################
   # Lint with ShellCheck
   #############################################################################
 
