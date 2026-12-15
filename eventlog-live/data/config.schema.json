@@ -9,10 +9,13 @@
       "properties": {
         "logs": {
           "type": "object",
-          "thread_label": { "$ref": "#/definitions/log" },
-          "user_marker": { "$ref": "#/definitions/log" },
-          "user_message": { "$ref": "#/definitions/log" },
-          "internal_log_message": { "$ref": "#/definitions/log" }
+          "properties": {
+            "thread_label": { "$ref": "#/definitions/log" },
+            "user_marker": { "$ref": "#/definitions/log" },
+            "user_message": { "$ref": "#/definitions/log" },
+            "internal_log_message": { "$ref": "#/definitions/log" }
+          },
+          "additionalProperties": false
         },
         "metrics": {
           "type": "object",
