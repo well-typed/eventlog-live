@@ -14,6 +14,7 @@ module GHC.Eventlog.Live.Config.Types (
   -- ** Processor configuration types
   Processors (..),
   IsProcessorConfig,
+  isEnabled,
 
   -- *** Log processor configuration types
   Logs (..),
@@ -72,9 +73,6 @@ module GHC.Eventlog.Live.Config.Types (
   Duration (..),
   AggregationStrategy (..),
   toAggregationSeconds,
-  ExportStrategy (..),
-  toExportSeconds,
-  isEnabled,
 ) where
 
 import Control.Applicative (asum)
@@ -89,6 +87,7 @@ import Text.ParserCombinators.ReadP qualified as P
 import Text.Read (readEither)
 import Yamlet (FromYaml (..), ToYaml (..))
 import Yamlet qualified as Yaml
+import Data.Maybe (fromMaybe)
 
 {- |
 The extended configuration with derived fields.
@@ -370,7 +369,7 @@ The configuration options for `GHC.Eventlog.Live.Machine.Analysis.Thread.process
 data ThreadLabelLog = ThreadLabelLog
   { name :: Maybe Text
   , description :: Maybe Text
-  , export :: Maybe ExportStrategy
+  , enabled :: Maybe Bool
   }
   deriving (Lift, Show)
 
@@ -386,7 +385,7 @@ The configuration options for `GHC.Eventlog.Live.Machine.Analysis.Log.processUse
 data UserMessageLog = UserMessageLog
   { name :: Maybe Text
   , description :: Maybe Text
-  , export :: Maybe ExportStrategy
+  , enabled :: Maybe Bool
   }
   deriving (Lift, Show)
 
@@ -402,7 +401,7 @@ The configuration options for `GHC.Eventlog.Live.Machine.Analysis.Log.processUse
 data UserMarkerLog = UserMarkerLog
   { name :: Maybe Text
   , description :: Maybe Text
-  , export :: Maybe ExportStrategy
+  , enabled :: Maybe Bool
   }
   deriving (Lift, Show)
 
@@ -418,7 +417,7 @@ The configuration options for internal log messages.
 data InternalLogMessageLog = InternalLogMessageLog
   { name :: Maybe Text
   , description :: Maybe Text
-  , export :: Maybe ExportStrategy
+  , enabled :: Maybe Bool
   }
   deriving (Lift, Show)
 
@@ -439,7 +438,7 @@ data HeapAllocatedMetric = HeapAllocatedMetric
   { name :: Maybe Text
   , description :: Maybe Text
   , aggregate :: Maybe AggregationStrategy
-  , export :: Maybe ExportStrategy
+  , enabled :: Maybe Bool
   }
   deriving (Lift, Show)
 
@@ -456,7 +455,7 @@ data HeapSizeMetric = HeapSizeMetric
   { name :: Maybe Text
   , description :: Maybe Text
   , aggregate :: Maybe AggregationStrategy
-  , export :: Maybe ExportStrategy
+  , enabled :: Maybe Bool
   }
   deriving (Lift, Show)
 
@@ -473,7 +472,7 @@ data BlocksSizeMetric = BlocksSizeMetric
   { name :: Maybe Text
   , description :: Maybe Text
   , aggregate :: Maybe AggregationStrategy
-  , export :: Maybe ExportStrategy
+  , enabled :: Maybe Bool
   }
   deriving (Lift, Show)
 
@@ -490,7 +489,7 @@ data HeapLiveMetric = HeapLiveMetric
   { name :: Maybe Text
   , description :: Maybe Text
   , aggregate :: Maybe AggregationStrategy
-  , export :: Maybe ExportStrategy
+  , enabled :: Maybe Bool
   }
   deriving (Lift, Show)
 
@@ -507,7 +506,7 @@ data MemCurrentMetric = MemCurrentMetric
   { name :: Maybe Text
   , description :: Maybe Text
   , aggregate :: Maybe AggregationStrategy
-  , export :: Maybe ExportStrategy
+  , enabled :: Maybe Bool
   }
   deriving (Lift, Show)
 
@@ -524,7 +523,7 @@ data MemNeededMetric = MemNeededMetric
   { name :: Maybe Text
   , description :: Maybe Text
   , aggregate :: Maybe AggregationStrategy
-  , export :: Maybe ExportStrategy
+  , enabled :: Maybe Bool
   }
   deriving (Lift, Show)
 
@@ -541,7 +540,7 @@ data MemReturnedMetric = MemReturnedMetric
   { name :: Maybe Text
   , description :: Maybe Text
   , aggregate :: Maybe AggregationStrategy
-  , export :: Maybe ExportStrategy
+  , enabled :: Maybe Bool
   }
   deriving (Lift, Show)
 
@@ -558,7 +557,7 @@ data HeapProfSampleMetric = HeapProfSampleMetric
   { name :: Maybe Text
   , description :: Maybe Text
   , aggregate :: Maybe AggregationStrategy
-  , export :: Maybe ExportStrategy
+  , enabled :: Maybe Bool
   }
   deriving (Lift, Show)
 
@@ -575,7 +574,7 @@ data GcCopiedMetric = GcCopiedMetric
   { name :: Maybe Text
   , description :: Maybe Text
   , aggregate :: Maybe AggregationStrategy
-  , export :: Maybe ExportStrategy
+  , enabled :: Maybe Bool
   }
   deriving (Lift, Show)
 
@@ -592,7 +591,7 @@ data GcSlopMetric = GcSlopMetric
   { name :: Maybe Text
   , description :: Maybe Text
   , aggregate :: Maybe AggregationStrategy
-  , export :: Maybe ExportStrategy
+  , enabled :: Maybe Bool
   }
   deriving (Lift, Show)
 
@@ -609,7 +608,7 @@ data GcFragmentationMetric = GcFragmentationMetric
   { name :: Maybe Text
   , description :: Maybe Text
   , aggregate :: Maybe AggregationStrategy
-  , export :: Maybe ExportStrategy
+  , enabled :: Maybe Bool
   }
   deriving (Lift, Show)
 
@@ -626,7 +625,7 @@ data CapabilityUsageMetric = CapabilityUsageMetric
   { name :: Maybe Text
   , description :: Maybe Text
   , aggregate :: Maybe AggregationStrategy
-  , export :: Maybe ExportStrategy
+  , enabled :: Maybe Bool
   }
   deriving (Lift, Show)
 
@@ -643,7 +642,7 @@ data SparksCreatedMetric = SparksCreatedMetric
   { name :: Maybe Text
   , description :: Maybe Text
   , aggregate :: Maybe AggregationStrategy
-  , export :: Maybe ExportStrategy
+  , enabled :: Maybe Bool
   }
   deriving (Lift, Show)
 
@@ -660,7 +659,7 @@ data SparksDudMetric = SparksDudMetric
   { name :: Maybe Text
   , description :: Maybe Text
   , aggregate :: Maybe AggregationStrategy
-  , export :: Maybe ExportStrategy
+  , enabled :: Maybe Bool
   }
   deriving (Lift, Show)
 
@@ -677,7 +676,7 @@ data SparksOverflowedMetric = SparksOverflowedMetric
   { name :: Maybe Text
   , description :: Maybe Text
   , aggregate :: Maybe AggregationStrategy
-  , export :: Maybe ExportStrategy
+  , enabled :: Maybe Bool
   }
   deriving (Lift, Show)
 
@@ -694,7 +693,7 @@ data SparksConvertedMetric = SparksConvertedMetric
   { name :: Maybe Text
   , description :: Maybe Text
   , aggregate :: Maybe AggregationStrategy
-  , export :: Maybe ExportStrategy
+  , enabled :: Maybe Bool
   }
   deriving (Lift, Show)
 
@@ -711,7 +710,7 @@ data SparksFizzledMetric = SparksFizzledMetric
   { name :: Maybe Text
   , description :: Maybe Text
   , aggregate :: Maybe AggregationStrategy
-  , export :: Maybe ExportStrategy
+  , enabled :: Maybe Bool
   }
   deriving (Lift, Show)
 
@@ -728,7 +727,7 @@ data SparksGarbageCollectedMetric = SparksGarbageCollectedMetric
   { name :: Maybe Text
   , description :: Maybe Text
   , aggregate :: Maybe AggregationStrategy
-  , export :: Maybe ExportStrategy
+  , enabled :: Maybe Bool
   }
   deriving (Lift, Show)
 
@@ -745,7 +744,7 @@ data SparksRemainingMetric = SparksRemainingMetric
   { name :: Maybe Text
   , description :: Maybe Text
   , aggregate :: Maybe AggregationStrategy
-  , export :: Maybe ExportStrategy
+  , enabled :: Maybe Bool
   }
   deriving (Lift, Show)
 
@@ -762,7 +761,7 @@ data ProductivityMetric = ProductivityMetric
   { name :: Maybe Text
   , description :: Maybe Text
   , aggregate :: Maybe AggregationStrategy
-  , export :: Maybe ExportStrategy
+  , enabled :: Maybe Bool
   }
   deriving (Lift, Show)
 
@@ -779,7 +778,7 @@ data InternalEventCountMetric = InternalEventCountMetric
   { name :: Maybe Text
   , description :: Maybe Text
   , aggregate :: Maybe AggregationStrategy
-  , export :: Maybe ExportStrategy
+  , enabled :: Maybe Bool
   }
   deriving (Lift, Show)
 
@@ -796,7 +795,7 @@ data InternalExportedLogsMetric = InternalExportedLogsMetric
   { name :: Maybe Text
   , description :: Maybe Text
   , aggregate :: Maybe AggregationStrategy
-  , export :: Maybe ExportStrategy
+  , enabled :: Maybe Bool
   }
   deriving (Lift, Show)
 
@@ -813,7 +812,7 @@ data InternalRejectedLogsMetric = InternalRejectedLogsMetric
   { name :: Maybe Text
   , description :: Maybe Text
   , aggregate :: Maybe AggregationStrategy
-  , export :: Maybe ExportStrategy
+  , enabled :: Maybe Bool
   }
   deriving (Lift, Show)
 
@@ -830,7 +829,7 @@ data InternalExportedMetricsMetric = InternalExportedMetricsMetric
   { name :: Maybe Text
   , description :: Maybe Text
   , aggregate :: Maybe AggregationStrategy
-  , export :: Maybe ExportStrategy
+  , enabled :: Maybe Bool
   }
   deriving (Lift, Show)
 
@@ -847,7 +846,7 @@ data InternalRejectedMetricsMetric = InternalRejectedMetricsMetric
   { name :: Maybe Text
   , description :: Maybe Text
   , aggregate :: Maybe AggregationStrategy
-  , export :: Maybe ExportStrategy
+  , enabled :: Maybe Bool
   }
   deriving (Lift, Show)
 
@@ -864,7 +863,7 @@ data InternalExportedSamplesMetric = InternalExportedSamplesMetric
   { name :: Maybe Text
   , description :: Maybe Text
   , aggregate :: Maybe AggregationStrategy
-  , export :: Maybe ExportStrategy
+  , enabled :: Maybe Bool
   }
   deriving (Lift, Show)
 
@@ -881,7 +880,7 @@ data InternalRejectedSamplesMetric = InternalRejectedSamplesMetric
   { name :: Maybe Text
   , description :: Maybe Text
   , aggregate :: Maybe AggregationStrategy
-  , export :: Maybe ExportStrategy
+  , enabled :: Maybe Bool
   }
   deriving (Lift, Show)
 
@@ -898,7 +897,7 @@ data InternalExportedSpansMetric = InternalExportedSpansMetric
   { name :: Maybe Text
   , description :: Maybe Text
   , aggregate :: Maybe AggregationStrategy
-  , export :: Maybe ExportStrategy
+  , enabled :: Maybe Bool
   }
   deriving (Lift, Show)
 
@@ -915,7 +914,7 @@ data InternalRejectedSpansMetric = InternalRejectedSpansMetric
   { name :: Maybe Text
   , description :: Maybe Text
   , aggregate :: Maybe AggregationStrategy
-  , export :: Maybe ExportStrategy
+  , enabled :: Maybe Bool
   }
   deriving (Lift, Show)
 
@@ -935,7 +934,7 @@ The configuration options for `GHC.Eventlog.Live.Machine.Analysis.Capability.pro
 data CapabilityUsageSpan = CapabilityUsageSpan
   { name :: Maybe Text
   , description :: Maybe Text
-  , export :: Maybe ExportStrategy
+  , enabled :: Maybe Bool
   }
   deriving (Lift, Show)
 
@@ -951,7 +950,7 @@ The configuration options for `GHC.Eventlog.Live.Machine.Analysis.Thread.process
 data ThreadStateSpan = ThreadStateSpan
   { name :: Maybe Text
   , description :: Maybe Text
-  , export :: Maybe ExportStrategy
+  , enabled :: Maybe Bool
   }
   deriving (Lift, Show)
 
@@ -971,7 +970,7 @@ The configuration options for `GHC.Eventlog.Live.Machine.Analysis.Profile.proces
 data CallStackProfile = CallStackProfile
   { name :: Maybe Text
   , description :: Maybe Text
-  , export :: Maybe ExportStrategy
+  , enabled :: Maybe Bool
   }
   deriving (Lift, Show)
 
@@ -987,7 +986,7 @@ The configuration options for `GHC.Eventlog.Live.Machine.Analysis.Profile.proces
 data CostCentreStackProfile = CostCentreStackProfile
   { name :: Maybe Text
   , description :: Maybe Text
-  , export :: Maybe ExportStrategy
+  , enabled :: Maybe Bool
   }
   deriving (Lift, Show)
 
@@ -1008,7 +1007,7 @@ type IsProcessorConfig :: Type -> Constraint
 type IsProcessorConfig config =
   ( HasField "name" config (Maybe Text)
   , HasField "description" config (Maybe Text)
-  , HasField "export" config (Maybe ExportStrategy)
+  , HasField "enabled" config (Maybe Bool)
   )
 
 {- |
@@ -1052,6 +1051,7 @@ data Duration
 
 {- |
 Internal helper.
+
 A `ReadP` style parser for durations.
 -}
 readPDuration :: ReadP Duration
@@ -1083,6 +1083,7 @@ readPDuration = do
 
 {- |
 Internal helper.
+
 Parse a duration.
 -}
 parseDuration :: Text -> Maybe Duration
@@ -1092,6 +1093,7 @@ parseDuration text
 
 {- |
 Internal helper.
+
 Pretty-print a duration.
 -}
 prettyDuration :: Duration -> Text
@@ -1139,55 +1141,21 @@ instance ToYaml AggregationStrategy where
     AggregationStrategyBool{..} -> toYaml . Yaml.Bool $ isOn
     AggregationStrategyDuration{..} -> toYaml duration
 
---------------------------------------------------------------------------------
--- Export Strategy
---------------------------------------------------------------------------------
+-------------------------------------------------------------------------------
+-- Enabled/Disabled
+-------------------------------------------------------------------------------
 
 {- |
-The options for export strategies.
--}
-data ExportStrategy
-  = ExportStrategyBool {isOn :: !Bool}
-  | ExportStrategyDuration {duration :: !Duration}
-  deriving (Lift, Show)
+Is a processor enabled?
 
-{- |
-Check whether or not a processor is enabled based on its export strategy.
+If the "enabled" field is omitted, the processor is enabled.
+If the processor configuration is omitted entirely, the processor is disabled.
 -}
 isEnabled ::
   forall processorConfig.
-  (HasField "export" processorConfig (Maybe ExportStrategy)) =>
+  (HasField "enabled" processorConfig (Maybe Bool)) =>
   Maybe processorConfig -> Bool
-isEnabled =
-  maybe False (isEnabledByExportStrategy . (.export))
- where
-  isEnabledByExportStrategy :: Maybe ExportStrategy -> Bool
-  isEnabledByExportStrategy = \case
-    Nothing -> True
-    Just ExportStrategyBool{..} -> isOn
-    Just ExportStrategyDuration{..} ->
-      case duration of
-        DurationByBatches{..} -> batches > 0
-        DurationBySeconds{..} -> seconds > 0
-
-{- |
-Convert an `ExportStrategy` to a number of seconds, if specified in seconds.
--}
-toExportSeconds :: ExportStrategy -> Maybe Double
-toExportSeconds exportStrategy
-  | ExportStrategyDuration DurationBySeconds{..} <- exportStrategy = Just seconds
-  | otherwise = Nothing
-
-instance FromYaml ExportStrategy where
-  parseYaml node = pBool `Yaml.orElse` pDuration
-   where
-    pBool = Yaml.withBool (pure . ExportStrategyBool) node
-    pDuration = ExportStrategyDuration <$> Yaml.parseYaml node
-
-instance ToYaml ExportStrategy where
-  toYaml = \case
-    ExportStrategyBool{..} -> toYaml . Yaml.Bool $ isOn
-    ExportStrategyDuration{..} -> toYaml duration
+isEnabled = maybe False (fromMaybe True . (.enabled))
 
 -------------------------------------------------------------------------------
 -- Helpers for yamlet
@@ -1195,10 +1163,11 @@ instance ToYaml ExportStrategy where
 
 {- |
 Internal helper.
+
 Generic parser for log processor configuration.
 -}
 genericParseYamlLogProcessorConfig ::
-  (Maybe Text -> Maybe Text -> Maybe ExportStrategy -> logProcessorConfig) ->
+  (Maybe Text -> Maybe Text -> Maybe Bool -> logProcessorConfig) ->
   Yaml.Node ->
   Yaml.Parser logProcessorConfig
 genericParseYamlLogProcessorConfig mkLogProcessorConfig =
@@ -1206,10 +1175,11 @@ genericParseYamlLogProcessorConfig mkLogProcessorConfig =
     mkLogProcessorConfig
       <$> Yaml.parseFieldMaybe o "name"
       <*> Yaml.parseFieldMaybe o "description"
-      <*> Yaml.parseFieldMaybe o "export"
+      <*> Yaml.parseFieldMaybe o "enabled"
 
 {- |
 Internal helper.
+
 Generic conversion from log processor configuration to Yaml mappings.
 -}
 genericToYamlLogProcessorConfig ::
@@ -1220,15 +1190,16 @@ genericToYamlLogProcessorConfig logProcessorConfig =
   Yaml.mapping
     [ "name" Yaml..= logProcessorConfig.name
     , "description" Yaml..= logProcessorConfig.description
-    , "export" Yaml..= logProcessorConfig.export
+    , "enabled" Yaml..= logProcessorConfig.enabled
     ]
 
 {- |
 Internal helper.
+
 Generic parser for metric processor configuration.
 -}
 genericParseYamlMetricProcessorConfig ::
-  (Maybe Text -> Maybe Text -> Maybe AggregationStrategy -> Maybe ExportStrategy -> metricProcessorConfig) ->
+  (Maybe Text -> Maybe Text -> Maybe AggregationStrategy -> Maybe Bool -> metricProcessorConfig) ->
   Yaml.Node ->
   Yaml.Parser metricProcessorConfig
 genericParseYamlMetricProcessorConfig mkMetricProcessorConfig =
@@ -1237,10 +1208,11 @@ genericParseYamlMetricProcessorConfig mkMetricProcessorConfig =
       <$> Yaml.parseFieldMaybe o "name"
       <*> Yaml.parseFieldMaybe o "description"
       <*> Yaml.parseFieldMaybe o "aggregate"
-      <*> Yaml.parseFieldMaybe o "export"
+      <*> Yaml.parseFieldMaybe o "enabled"
 
 {- |
 Internal helper.
+
 Generic conversion from metric processor configuration to Yaml mappings.
 -}
 genericToYamlMetricProcessorConfig ::
@@ -1252,15 +1224,16 @@ genericToYamlMetricProcessorConfig metricProcessorConfig =
     [ "name" Yaml..= metricProcessorConfig.name
     , "description" Yaml..= metricProcessorConfig.description
     , "aggregate" Yaml..= metricProcessorConfig.aggregate
-    , "export" Yaml..= metricProcessorConfig.export
+    , "enabled" Yaml..= metricProcessorConfig.enabled
     ]
 
 {- |
 Internal helper.
+
 Generic parser for trace processor configuration.
 -}
 genericParseYamlTraceProcessorConfig ::
-  (Maybe Text -> Maybe Text -> Maybe ExportStrategy -> traceProcessorConfig) ->
+  (Maybe Text -> Maybe Text -> Maybe Bool -> traceProcessorConfig) ->
   Yaml.Node ->
   Yaml.Parser traceProcessorConfig
 genericParseYamlTraceProcessorConfig mkTraceProcessorConfig =
@@ -1268,10 +1241,11 @@ genericParseYamlTraceProcessorConfig mkTraceProcessorConfig =
     mkTraceProcessorConfig
       <$> Yaml.parseFieldMaybe o "name"
       <*> Yaml.parseFieldMaybe o "description"
-      <*> Yaml.parseFieldMaybe o "export"
+      <*> Yaml.parseFieldMaybe o "enabled"
 
 {- |
 Internal helper.
+
 Generic conversion from trace processor configuration to Yaml mappings.
 -}
 genericToYamlTraceProcessorConfig ::
@@ -1282,15 +1256,16 @@ genericToYamlTraceProcessorConfig traceProcessorConfig =
   Yaml.mapping
     [ "name" Yaml..= traceProcessorConfig.name
     , "description" Yaml..= traceProcessorConfig.description
-    , "export" Yaml..= traceProcessorConfig.export
+    , "enabled" Yaml..= traceProcessorConfig.enabled
     ]
 
 {- |
 Internal helper.
+
 Generic parser for processor configuration.
 -}
 genericParseYamlProfilerProcessorConfig ::
-  (Maybe Text -> Maybe Text -> Maybe ExportStrategy -> profilerConfig) ->
+  (Maybe Text -> Maybe Text -> Maybe Bool -> profilerConfig) ->
   Yaml.Node ->
   Yaml.Parser profilerConfig
 genericParseYamlProfilerProcessorConfig mkProfilerConfig =
@@ -1298,10 +1273,11 @@ genericParseYamlProfilerProcessorConfig mkProfilerConfig =
     mkProfilerConfig
       <$> Yaml.parseFieldMaybe o "name"
       <*> Yaml.parseFieldMaybe o "description"
-      <*> Yaml.parseFieldMaybe o "export"
+      <*> Yaml.parseFieldMaybe o "enabled"
 
 {- |
 Internal helper.
+
 Generic parser for metric configuration.
 -}
 genericToYamlProfilerProcessorConfig ::
@@ -1312,5 +1288,5 @@ genericToYamlProfilerProcessorConfig profilerConfig =
   Yaml.mapping
     [ "name" Yaml..= profilerConfig.name
     , "description" Yaml..= profilerConfig.description
-    , "export" Yaml..= profilerConfig.export
+    , "enabled" Yaml..= profilerConfig.enabled
     ]
