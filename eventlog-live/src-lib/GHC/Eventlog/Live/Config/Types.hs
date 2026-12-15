@@ -77,6 +77,7 @@ module GHC.Eventlog.Live.Config.Types (
 import Control.Applicative (asum)
 import Data.Char (isDigit)
 import Data.Kind (Constraint, Type)
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import GHC.Records (HasField (..))
@@ -86,7 +87,6 @@ import Text.ParserCombinators.ReadP qualified as P
 import Text.Read (readEither)
 import Yamlet (FromYaml (..), ToYaml (..))
 import Yamlet qualified as Yaml
-import Data.Maybe (fromMaybe)
 
 {- |
 The configuration for @eventlog-live@.
