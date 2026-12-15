@@ -7,10 +7,8 @@
     "processors": {
       "type": "object",
       "properties": {
-        "defaults": { "$ref": "#/definitions/processor_defaults" },
         "logs": {
           "type": "object",
-          "defaults": { "$ref": "#/definitions/log_defaults" },
           "thread_label": { "$ref": "#/definitions/log" },
           "user_marker": { "$ref": "#/definitions/log" },
           "user_message": { "$ref": "#/definitions/log" },
@@ -19,7 +17,6 @@
         "metrics": {
           "type": "object",
           "properties": {
-            "defaults": { "$ref": "#/definitions/metric_defaults" },
             "blocks_size": { "$ref": "#/definitions/metric" },
             "capability_usage": { "$ref": "#/definitions/metric" },
             "heap_allocated": { "$ref": "#/definitions/metric" },
@@ -55,7 +52,6 @@
         "traces": {
           "type": "object",
           "properties": {
-            "defaults": { "$ref": "#/definitions/trace_defaults" },
             "capability_usage": { "$ref": "#/definitions/trace" },
             "thread_state": { "$ref": "#/definitions/trace" }
           },
@@ -64,7 +60,6 @@
         "profiles": {
           "type": "object",
           "properties": {
-            "defaults": { "$ref": "#/definitions/profile_defaults" },
             "call_stack_profile": { "$ref": "#/definitions/profile" },
             "cost_centre_stack_profile": { "$ref": "#/definitions/profile" }
           },
@@ -115,25 +110,10 @@
         { "$ref": "#/definitions/duration_by_seconds" }
       ]
     },
-    "processor_defaults": {
-      "description": "An optional 'defaults' block for defining YAML anchors.",
-      "properties": {
-        "export": { "$ref": "#/definitions/export_strategy" },
-        "aggregate": { "$ref": "#/definitions/aggregation_strategy" }
-      },
-      "additionalProperties": false
-    },
     "log": {
       "properties": {
         "name": { "type": "string" },
         "description": { "type": "string" },
-        "export": { "$ref": "#/definitions/export_strategy" }
-      },
-      "additionalProperties": false
-    },
-    "log_defaults": {
-      "description": "An optional 'defaults' block for defining YAML anchors.",
-      "properties": {
         "export": { "$ref": "#/definitions/export_strategy" }
       },
       "additionalProperties": false
@@ -147,14 +127,6 @@
       },
       "additionalProperties": false
     },
-    "metric_defaults": {
-      "description": "An optional 'defaults' block for defining YAML anchors.",
-      "properties": {
-        "export": { "$ref": "#/definitions/export_strategy" },
-        "aggregate": { "$ref": "#/definitions/aggregation_strategy" }
-      },
-      "additionalProperties": false
-    },
     "trace": {
       "properties": {
         "name": { "type": "string" },
@@ -163,24 +135,10 @@
       },
       "additionalProperties": false
     },
-    "trace_defaults": {
-      "description": "An optional 'defaults' block for defining YAML anchors.",
-      "properties": {
-        "export": { "$ref": "#/definitions/export_strategy" }
-      },
-      "additionalProperties": false
-    },
     "profile": {
       "properties": {
         "name": { "type": "string" },
         "description": { "type": "string" },
-        "export": { "$ref": "#/definitions/export_strategy" }
-      },
-      "additionalProperties": false
-    },
-    "profile_defaults": {
-      "description": "An optional 'defaults' block for defining YAML anchors.",
-      "properties": {
         "export": { "$ref": "#/definitions/export_strategy" }
       },
       "additionalProperties": false
