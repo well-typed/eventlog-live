@@ -114,6 +114,7 @@
       ]
     },
     "log": {
+      "type": "object",
       "properties": {
         "name": { "type": "string" },
         "description": { "type": "string" },
@@ -122,6 +123,7 @@
       "additionalProperties": false
     },
     "metric": {
+      "type": "object",
       "properties": {
         "name": { "type": "string" },
         "description": { "type": "string" },
@@ -131,6 +133,7 @@
       "additionalProperties": false
     },
     "trace": {
+      "type": "object",
       "properties": {
         "name": { "type": "string" },
         "description": { "type": "string" },
@@ -139,6 +142,7 @@
       "additionalProperties": false
     },
     "profile": {
+      "type": "object",
       "properties": {
         "name": { "type": "string" },
         "description": { "type": "string" },
