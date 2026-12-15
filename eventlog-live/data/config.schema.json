@@ -98,10 +98,7 @@
       ]
     },
     "enabled": {
-      "oneOf": [
-        { "type": "null" },
-        { "$ref": "#/definitions/enabled_bool" }
-      ]
+      "oneOf": [{ "type": "null" }, { "$ref": "#/definitions/enabled_bool" }]
     },
     "enabled_bool": {
       "type": "boolean"
