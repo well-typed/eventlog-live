@@ -97,28 +97,21 @@
         { "$ref": "#/definitions/duration_by_seconds" }
       ]
     },
-    "export_strategy": {
+    "enabled": {
       "oneOf": [
         { "type": "null" },
-        { "$ref": "#/definitions/export_strategy_bool" },
-        { "$ref": "#/definitions/export_strategy_duration" }
+        { "$ref": "#/definitions/enabled_bool" }
       ]
     },
-    "export_strategy_bool": {
+    "enabled_bool": {
       "type": "boolean"
-    },
-    "export_strategy_duration": {
-      "oneOf": [
-        { "$ref": "#/definitions/duration_by_batches" },
-        { "$ref": "#/definitions/duration_by_seconds" }
-      ]
     },
     "log": {
       "type": "object",
       "properties": {
         "name": { "type": "string" },
         "description": { "type": "string" },
-        "export": { "$ref": "#/definitions/export_strategy" }
+        "enabled": { "$ref": "#/definitions/enabled" }
       },
       "additionalProperties": false
     },
@@ -127,7 +120,7 @@
       "properties": {
         "name": { "type": "string" },
         "description": { "type": "string" },
-        "export": { "$ref": "#/definitions/export_strategy" },
+        "enabled": { "$ref": "#/definitions/enabled" },
         "aggregate": { "$ref": "#/definitions/aggregation_strategy" }
       },
       "additionalProperties": false
@@ -137,7 +130,7 @@
       "properties": {
         "name": { "type": "string" },
         "description": { "type": "string" },
-        "export": { "$ref": "#/definitions/export_strategy" }
+        "enabled": { "$ref": "#/definitions/enabled" }
       },
       "additionalProperties": false
     },
@@ -146,7 +139,7 @@
       "properties": {
         "name": { "type": "string" },
         "description": { "type": "string" },
-        "export": { "$ref": "#/definitions/export_strategy" }
+        "enabled": { "$ref": "#/definitions/enabled" }
       },
       "additionalProperties": false
     }
