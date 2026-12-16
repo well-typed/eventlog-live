@@ -2,18 +2,32 @@
 
 {- |
 Module      : GHC.Eventlog.Live.Config.Types
-Description : The implementation of @eventlog-live@.
+Description : Processor configuration types.
 Stability   : experimental
 Portability : portable
+
+This module defines the configuration type for each telemetry processor. Each
+telemetry processor has its own configuration type. This allows for additional
+per-processor configuration options, several of which are planned for various
+bits of future work. Each processor configuration type has a `Default` instance,
+which is determined by the contents of the default configuration, read from
+@data/default.yaml@. These instances are declared in "GHC.Eventlog.Live.Config",
+due to a staging restriction. For this reason, it's important that this module
+is not used directrly, but that its contents are re-exported from the @Config@
+module. (The staging issue is that, in order to read the defaults from the file,
+we must first define the types and their `FromYaml` instances, but those cannot
+be defined and used in Template Haskell in the same file.)
 -}
 module GHC.Eventlog.Live.Config.Types (
   -- * Configuration type
   Config (..),
 
+  -- ** Receiver configuration types
+  Receivers (..),
+
   -- ** Processor configuration types
   Processors (..),
   IsProcessorConfig,
-  isEnabled,
 
   -- *** Log processor configuration types
   Logs (..),
@@ -70,16 +84,18 @@ module GHC.Eventlog.Live.Config.Types (
 
   -- ** Property types
   Duration (..),
+  toDurationTicks,
   AggregationStrategy (..),
-  toAggregationSeconds,
+  toAggregationMicro,
+  toAggregationTicks,
 ) where
 
 import Control.Applicative (asum)
 import Data.Char (isDigit)
 import Data.Kind (Constraint, Type)
-import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
+import GHC.Eventlog.Live.Types.Time (toMicro)
 import GHC.Records (HasField (..))
 import Language.Haskell.TH.Lift (Lift)
 import Text.ParserCombinators.ReadP (ReadP)
@@ -91,20 +107,44 @@ import Yamlet qualified as Yaml
 {- |
 The configuration for @eventlog-live@.
 -}
-newtype Config = Config
-  { processors :: Maybe Processors
+data Config = Config
+  { receivers :: Maybe Receivers
+  -- ^ Receiver configuration.
+  , processors :: Maybe Processors
+  -- ^ Processor configuration.
   }
   deriving (Lift, Show)
 
 instance FromYaml Config where
   parseYaml = Yaml.withMapping $ \o ->
     Config
-      <$> Yaml.parseFieldMaybe o "processors"
+      <$> Yaml.parseFieldMaybe o "receivers"
+      <*> Yaml.parseFieldMaybe o "processors"
 
 instance ToYaml Config where
   toYaml config =
     Yaml.mapping
-      [ "processors" Yaml..= config.processors
+      [ "receivers" Yaml..= config.receivers
+      , "processors" Yaml..= config.processors
+      ]
+
+{- |
+The configuration options for the receivers
+-}
+newtype Receivers = Receivers
+  { eventlogFlushIntervalLeniency :: Maybe Double
+  }
+  deriving (Lift, Show)
+
+instance FromYaml Receivers where
+  parseYaml = Yaml.withMapping $ \o ->
+    Receivers
+      <$> Yaml.parseFieldMaybe o "eventlog_flush_interval_leniency"
+
+instance ToYaml Receivers where
+  toYaml receivers =
+    Yaml.mapping
+      [ "eventlog_flush_interval_leniency" Yaml..= receivers.eventlogFlushIntervalLeniency
       ]
 
 {- |
@@ -1034,6 +1074,19 @@ data Duration
   deriving (Lift, Show)
 
 {- |
+Convert a `Duration` to batches, given the tick interval in microseconds.
+-}
+toDurationTicks ::
+  -- | The tick interval in microseconds.
+  Int ->
+  -- | The duration.
+  Duration ->
+  Int
+toDurationTicks tickIntervalMicro = \case
+  DurationByBatches{..} -> batches * tickIntervalMicro
+  DurationBySeconds{..} -> round (toMicro seconds / realToFrac tickIntervalMicro)
+
+{- |
 Internal helper.
 
 A `ReadP` style parser for durations.
@@ -1107,12 +1160,29 @@ data AggregationStrategy
   deriving (Lift, Show)
 
 {- |
-Convert an `AggregationStrategy` to a number of seconds, if specified in seconds.
+Get the interval in microseconds for an `AggregationStrategy`, if it is specified in seconds.
 -}
-toAggregationSeconds :: AggregationStrategy -> Maybe Double
-toAggregationSeconds aggregationStrategy
-  | AggregationStrategyDuration DurationBySeconds{..} <- aggregationStrategy = Just seconds
+toAggregationMicro :: AggregationStrategy -> Maybe Int
+toAggregationMicro aggregationStrategy
+  | AggregationStrategyDuration DurationBySeconds{..} <- aggregationStrategy =
+      Just $! round (toMicro seconds)
   | otherwise = Nothing
+
+{- |
+Convert an `AggregationStrategy` to batches, given the tick interval in microseconds.
+-}
+toAggregationTicks ::
+  -- | The tick interval in microseconds.
+  Int ->
+  -- | The aggregation strategy.
+  AggregationStrategy ->
+  Maybe Int
+toAggregationTicks tickIntervalMicro = \case
+  AggregationStrategyBool{..}
+    | isOn -> Just 1
+    | otherwise -> Nothing
+  AggregationStrategyDuration{..} ->
+    Just (toDurationTicks tickIntervalMicro duration)
 
 instance FromYaml AggregationStrategy where
   parseYaml node = pBool `Yaml.orElse` pDuration
@@ -1124,22 +1194,6 @@ instance ToYaml AggregationStrategy where
   toYaml = \case
     AggregationStrategyBool{..} -> toYaml . Yaml.Bool $ isOn
     AggregationStrategyDuration{..} -> toYaml duration
-
--------------------------------------------------------------------------------
--- Enabled/Disabled
--------------------------------------------------------------------------------
-
-{- |
-Is a processor enabled?
-
-If the "enabled" field is omitted, the processor is enabled.
-If the processor configuration is omitted entirely, the processor is disabled.
--}
-isEnabled ::
-  forall processorConfig.
-  (HasField "enabled" processorConfig (Maybe Bool)) =>
-  Maybe processorConfig -> Bool
-isEnabled = maybe False (fromMaybe True . (.enabled))
 
 -------------------------------------------------------------------------------
 -- Helpers for yamlet

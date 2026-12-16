@@ -14,17 +14,21 @@ module GHC.Eventlog.Live.Config (
   readConfigFile,
   prettyConfig,
 
+  -- ** Receiver configuration types
+  Receivers (..),
+  getEventlogFlushIntervalLeniency,
+
   -- ** Processor configuration types
   Processors (..),
   IsProcessorConfig,
-  processorEnabled,
-  processorDescription,
-  processorName,
+  getDescription,
+  getName,
+  getAggregationStrategy,
+  getEnabled,
 
   -- *** Log processor configuration types
   Logs (..),
   IsLogProcessorConfig,
-  shouldProcessLogs,
   ThreadLabelLog (..),
   UserMarkerLog (..),
   UserMessageLog (..),
@@ -33,7 +37,6 @@ module GHC.Eventlog.Live.Config (
   -- *** Metric processor configuration types
   Metrics (..),
   IsMetricProcessorConfig,
-  shouldProcessMetrics,
   HeapAllocatedMetric (..),
   BlocksSizeMetric (..),
   HeapSizeMetric (..),
@@ -67,53 +70,41 @@ module GHC.Eventlog.Live.Config (
   -- *** Trace processor configuration types
   Traces (..),
   IsTraceProcessorConfig,
-  shouldProcessTraces,
   CapabilityUsageSpan (..),
   ThreadStateSpan (..),
 
   -- *** Profiler processor configuration types
   Profiles (..),
   IsProfileProcessorConfig,
-  shouldProcessProfiles,
   CallStackProfile (..),
   CostCentreStackProfile (..),
 
-  -- ** Property types
-
-  -- *** Aggregation strategy
+  -- * Configuration value types
+  Duration (..),
+  toDurationTicks,
   AggregationStrategy (..),
-  toAggregationBatches,
-  processorAggregationStrategy,
-  processorAggregationBatches,
-  maximumAggregationBatches,
+  toAggregationMicro,
+  toAggregationTicks,
 
-  -- *** Tick interval
-  toTickIntervalMicro,
-  toTicks,
-
-  -- * Default configuration file
+  -- * Raw configuration file and schema
   defaultConfigByteString,
-  defaultConfigString,
   defaultConfigJSONSchemaByteString,
-  defaultConfigJSONSchemaString,
 ) where
 
-import Control.Exception (assert)
 import Control.Monad ((<=<))
 import Control.Monad.IO.Class (MonadIO (..))
 import Data.ByteString qualified as BS
 import Data.Default (Default (..))
-import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (catMaybes, fromMaybe, mapMaybe)
-import Data.Monoid (Any (..))
-import Data.Semigroup (Semigroup (..))
+import Data.Maybe (fromMaybe)
+import Data.Proxy (Proxy (..))
 import Data.Text (Text)
 import GHC.Eventlog.Live.Config.Default (defaultConfig, getDefault)
-import GHC.Eventlog.Live.Config.Default.Raw
+import GHC.Eventlog.Live.Config.Default.Raw (defaultConfigByteString, defaultConfigJSONSchemaByteString)
 import GHC.Eventlog.Live.Config.Types
 import GHC.Records (HasField (..))
 import GHC.Stack.Types (HasCallStack)
+import GHC.TypeLits (KnownSymbol, symbolVal)
 import Yamlet qualified as Yaml
 
 {- |
@@ -148,6 +139,10 @@ prettyConfig = Yaml.encodeText
 instance Default Config where
   def :: Config
   def = defaultConfig
+
+instance Default Receivers where
+  def :: Receivers
+  def = $(getDefault @'["receivers"] defaultConfig)
 
 instance Default Processors where
   def :: Processors
@@ -334,363 +329,119 @@ instance Default CostCentreStackProfile where
 -------------------------------------------------------------------------------
 
 {- |
-Get the user-specified processor configuration.
+Get a processor's configuration.
 -}
-userProcessorConfig ::
-  (Processors -> Maybe processorGroup) ->
-  (processorGroup -> Maybe processorConfig) ->
+getConfig ::
+  ( HasField group Processors (Maybe processorGroup)
+  , HasField processor processorGroup (Maybe processorConfig)
+  ) =>
+  Proxy group ->
+  Proxy processor ->
   Config ->
   Maybe processorConfig
-userProcessorConfig group processor config =
-  processor =<< group =<< config.processors
+getConfig (_group :: Proxy group) (_processor :: Proxy processor) config =
+  getField @processor =<< getField @group =<< config.processors
+
+{- |
+Get the eventlog flush interval leniency multiplier.
+-}
+getEventlogFlushIntervalLeniency :: Config -> Double
+getEventlogFlushIntervalLeniency config =
+  fromMaybe defEventlogFlushIntervalLeniency $!
+    (.eventlogFlushIntervalLeniency) =<< config.receivers
+ where
+  defEventlogFlushIntervalLeniency :: Double
+  defEventlogFlushIntervalLeniency = $(getDefault @'["receivers", "eventlogFlushIntervalLeniency"] defaultConfig)
 
 {- |
 Get whether or not a processor is enabled.
+
+If the "enabled" field is omitted, the processor is enabled.
+If the processor configuration is omitted entirely, the processor is disabled.
 -}
-processorEnabled ::
-  (HasField "enabled" processorConfig (Maybe Bool)) =>
-  (Processors -> Maybe processorGroup) ->
-  (processorGroup -> Maybe processorConfig) ->
+getEnabled ::
+  ( HasField "enabled" processorConfig (Maybe Bool)
+  , HasField group Processors (Maybe processorGroup)
+  , HasField processor processorGroup (Maybe processorConfig)
+  ) =>
+  Proxy group ->
+  Proxy processor ->
   Config ->
   Bool
-processorEnabled group processor =
-  isEnabled . userProcessorConfig group processor
+getEnabled group processor =
+  maybe False (fromMaybe True . (.enabled))
+    . getConfig group processor
 
 {- |
-Get the description corresponding to a processor.
+Get a processor's description.
 -}
-processorDescription ::
-  forall a b.
-  (Default b, HasField "description" b (Maybe Text)) =>
-  (Processors -> Maybe a) ->
-  (a -> Maybe b) ->
+getDescription ::
+  forall group processorGroup processor processorConfig.
+  ( Default processorConfig
+  , HasField "description" processorConfig (Maybe Text)
+  , HasField group Processors (Maybe processorGroup)
+  , HasField processor processorGroup (Maybe processorConfig)
+  ) =>
+  Proxy group ->
+  Proxy processor ->
   Config ->
   Maybe Text
-processorDescription group processor =
-  (.description) . fromMaybe (def :: b) . userProcessorConfig group processor
+getDescription group processor =
+  (.description) . fromMaybe (def :: processorConfig) . getConfig group processor
 
 {- |
-Get the name corresponding to a processor.
+Get a processor's name.
 -}
-processorName ::
-  forall a b.
-  (HasCallStack, Show b, Default b, HasField "name" b (Maybe Text)) =>
-  (Processors -> Maybe a) ->
-  (a -> Maybe b) ->
+getName ::
+  forall group processorGroup processor processorConfig.
+  ( HasCallStack
+  , Show processorConfig
+  , Default processorConfig
+  , HasField "name" processorConfig (Maybe Text)
+  , HasField group Processors (Maybe processorGroup)
+  , HasField processor processorGroup (Maybe processorConfig)
+  ) =>
+  Proxy group ->
+  Proxy processor ->
   Config ->
   Text
-processorName group processor =
-  fromMaybe defaultName . ((.name) <=< userProcessorConfig group processor)
- where
-  defaultName = fromMaybe (error errMsg) config.name
-   where
-    config = def :: b
-    errMsg = "The default configuration has no name: " <> show config
-
---------------------------------------------------------------------------------
--- Aggregation Strategy
+getName group processor =
+  fromMaybe (getDefaultField (Proxy @processorConfig) (Proxy @"name"))
+    . ((.name) <=< getConfig group processor)
 
 {- |
-Get the aggregation strategy corresponding to a metric processor.
+Get a processor's aggregation strategy.
 -}
-processorAggregationStrategy ::
-  (Default b, HasField "aggregate" b (Maybe AggregationStrategy)) =>
-  (Processors -> Maybe a) ->
-  (a -> Maybe b) ->
+getAggregationStrategy ::
+  ( Default processorConfig
+  , HasField "aggregate" processorConfig (Maybe AggregationStrategy)
+  , HasField group Processors (Maybe processorGroup)
+  , HasField processor processorGroup (Maybe processorConfig)
+  ) =>
+  Proxy group ->
+  Proxy processor ->
   Config ->
   Maybe AggregationStrategy
-processorAggregationStrategy group field =
-  (.aggregate) . fromMaybe def . userProcessorConfig group field
+getAggregationStrategy group field =
+  (.aggregate) . fromMaybe def . getConfig group field
 
 {- |
-Convert an `AggregationStrategy` to a number of batches.
-
-__Precondition:__
-If the aggregation strategy is defined in seconds,
-then the tick interval should divide this duration.
+Get the default value for a processor configuration option.
 -}
-toAggregationBatches ::
-  -- | The tick interval in microseconds.
-  Int ->
-  -- | The number of /ticks/ per eventlog flush.
-  Int ->
-  -- | The aggregation strategy.
-  Maybe AggregationStrategy ->
-  Int
-toAggregationBatches tickIntervalMicro ticksPerFlush = \case
-  -- If the setting is '60s' this means 60 seconds.
-  Just (AggregationStrategyDuration DurationBySeconds{..}) -> toMicro seconds `div` tickIntervalMicro
-  -- If the setting is '60x' this means 60 times the /eventlog flush interval/, not the interal tick interval.
-  Just (AggregationStrategyDuration DurationByBatches{..}) -> batches * ticksPerFlush
-  -- If the setting is 'true' this means '1x', i.e., /eventlog flush interval/.
-  Just AggregationStrategyBool{..} | isOn -> ticksPerFlush
-  -- If the setting is absent or 'false' this means /do not aggregate/.
-  Nothing -> 0
-  Just AggregationStrategyBool{..} -> assert (not isOn) 0
-
-{- |
-Get the aggregation strategy corresponding to a metric processor.
--}
-processorAggregationBatches ::
-  (Default b, HasField "aggregate" b (Maybe AggregationStrategy)) =>
-  -- | The tick interval in microseconds.
-  Int ->
-  -- | The number of /ticks/ per eventlog flush.
-  Int ->
-  -- | The accessor for the sub-group of processors.
-  (Processors -> Maybe a) ->
-  -- | The accessor for the individual processor.
-  (a -> Maybe b) ->
-  -- | The configuration.
-  Config ->
-  Int
-processorAggregationBatches tickIntervalMicro ticksPerFlush group field config =
-  toAggregationBatches tickIntervalMicro ticksPerFlush $
-    processorAggregationStrategy group field config
-
-{- |
-Get all aggregation strategies.
-
-TODO: Differentiate between internal and external metrics.
--}
-allAggregationStrategies ::
-  -- | The configuration.
-  Config ->
-  [AggregationStrategy]
-allAggregationStrategies =
-  catMaybes . with (.processors) (with (.metrics) (forEachMetricProcessor ((.aggregate) =<<)))
-
-{- |
-Get the largest aggregation strategy in batches.
--}
-maximumAggregationBatches ::
-  -- | The tick interval in microseconds.
-  Int ->
-  -- | The number of /ticks/ per eventlog flush.
-  Int ->
-  -- | The configuration.
-  Config ->
-  Int
-maximumAggregationBatches tickIntervalMicro ticksPerFlush config =
-  maximum . fmap (toAggregationBatches tickIntervalMicro ticksPerFlush . Just) $
-    allAggregationStrategies config
-
--------------------------------------------------------------------------------
--- Batch Interval
-
-{- |
-Get the tick interval in microseconds such that all user-specified intervals can be respected.
--}
-toTickIntervalMicro ::
-  -- | The @--eventlog-flush-interval@.
-  Double ->
-  -- | The configuration.
-  Config ->
-  Int
-toTickIntervalMicro eventlogFlushIntervalS config =
-  (.getGCD) (sconcat (GCD <$> (eventlogFlushIntervalMicro :| aggregationIntervalsMicro)))
+getDefaultField ::
+  forall processorConfig field r.
+  ( HasCallStack
+  , KnownSymbol field
+  , Show processorConfig
+  , Default processorConfig
+  , HasField field processorConfig (Maybe r)
+  ) =>
+  Proxy processorConfig ->
+  Proxy field ->
+  r
+getDefaultField (_processorConfig :: Proxy processorConfig) (field :: Proxy field) =
+  fromMaybe (error noDefault) (getField @field defConfig)
  where
-  -- TODO: Check if any intervals round to 0ms.
-  eventlogFlushIntervalMicro = toMicro eventlogFlushIntervalS
-  aggregationIntervalsMicro = mapMaybe (fmap toMicro . toAggregationSeconds) (allAggregationStrategies config)
-
-{- |
-Get the number of /ticks/ per the given interval.
-
-__Precondition:__ The tick interval divides the relevant interval.
--}
-toTicks ::
-  -- | The tick interval in microseconds.
-  Int ->
-  -- | The interval in seconds.
-  Double ->
-  Int
-toTicks tickIntervalMicro intervalS =
-  toMicro intervalS `div` tickIntervalMicro
-
--------------------------------------------------------------------------------
--- Exporters
--------------------------------------------------------------------------------
-
-shouldProcessLogs :: Config -> Bool
-shouldProcessLogs =
-  getAny
-    . with
-      (.processors)
-      ( with
-          (.logs)
-          (mconcat . forEachLogProcessor (Any . isEnabled))
-      )
-
-shouldProcessMetrics :: Config -> Bool
-shouldProcessMetrics =
-  getAny
-    . with
-      (.processors)
-      ( with
-          (.metrics)
-          (mconcat . forEachMetricProcessor (Any . isEnabled))
-      )
-
-shouldProcessTraces :: Config -> Bool
-shouldProcessTraces =
-  getAny
-    . with
-      (.processors)
-      ( with
-          (.traces)
-          (mconcat . forEachTraceProcessor (Any . isEnabled))
-      )
-
-shouldProcessProfiles :: Config -> Bool
-shouldProcessProfiles =
-  getAny
-    . with
-      (.processors)
-      ( with
-          (.profiles)
-          (mconcat . forEachProfileProcessor (Any . isEnabled))
-      )
-
--------------------------------------------------------------------------------
--- Functors for processor configurations
--------------------------------------------------------------------------------
-
-{- |
-Apply a function to each processor.
--}
-forEachProcessor ::
-  ( forall processorConfig.
-    (IsProcessorConfig processorConfig) =>
-    Maybe processorConfig -> a
-  ) ->
-  Processors ->
-  [a]
-forEachProcessor f processors =
-  concatMap (fromMaybe []) $
-    [ forEachLogProcessor f <$> processors.logs
-    , forEachMetricProcessor f <$> processors.metrics
-    , forEachTraceProcessor f <$> processors.traces
-    , forEachProfileProcessor f <$> processors.profiles
-    ]
-
-{- |
-Apply a function to each metric processor.
--}
-forEachLogProcessor ::
-  ( forall traceProcessorConfig.
-    (IsLogProcessorConfig traceProcessorConfig) =>
-    Maybe traceProcessorConfig -> a
-  ) ->
-  Logs ->
-  [a]
-forEachLogProcessor f logs =
-  [ -- NOTE: This should be kept in sync with the list of logs.
-    f logs.threadLabel
-  , f logs.userMarker
-  , f logs.userMessage
-  , f logs.internalLogMessage
-  ]
-
-{- |
-Apply a function to each metric processor.
--}
-forEachMetricProcessor ::
-  ( forall metricProcessorConfig.
-    (IsMetricProcessorConfig metricProcessorConfig) =>
-    Maybe metricProcessorConfig -> a
-  ) ->
-  Metrics ->
-  [a]
-forEachMetricProcessor f metrics =
-  [ -- NOTE: This should be kept in sync with the list of metrics.
-    f metrics.heapAllocated
-  , f metrics.blocksSize
-  , f metrics.heapSize
-  , f metrics.heapLive
-  , f metrics.memCurrent
-  , f metrics.memNeeded
-  , f metrics.memReturned
-  , f metrics.gcCopied
-  , f metrics.gcSlop
-  , f metrics.gcFragmentation
-  , f metrics.heapProfSample
-  , f metrics.capabilityUsage
-  , f metrics.productivity
-  , f metrics.sparksCreated
-  , f metrics.sparksDud
-  , f metrics.sparksOverflowed
-  , f metrics.sparksConverted
-  , f metrics.sparksFizzled
-  , f metrics.sparksGarbageCollected
-  , f metrics.sparksRemaining
-  , f metrics.internalEventCount
-  , f metrics.internalExportedLogs
-  , f metrics.internalRejectedLogs
-  , f metrics.internalExportedMetrics
-  , f metrics.internalRejectedMetrics
-  , f metrics.internalExportedSamples
-  , f metrics.internalRejectedSamples
-  , f metrics.internalExportedSpans
-  , f metrics.internalRejectedSpans
-  ]
-
-{- |
-Apply a function to each metric processor.
--}
-forEachTraceProcessor ::
-  ( forall traceProcessorConfig.
-    (IsTraceProcessorConfig traceProcessorConfig) =>
-    Maybe traceProcessorConfig -> a
-  ) ->
-  Traces ->
-  [a]
-forEachTraceProcessor f traces =
-  [ -- NOTE: This should be kept in sync with the list of traces.
-    f traces.capabilityUsage
-  , f traces.threadState
-  ]
-
-{- |
-Apply a function to each metric processor.
--}
-forEachProfileProcessor ::
-  ( forall profileProcessorConfig.
-    (IsProfileProcessorConfig profileProcessorConfig) =>
-    Maybe profileProcessorConfig -> a
-  ) ->
-  Profiles ->
-  [a]
-forEachProfileProcessor f profiles =
-  [ -- NOTE: This should be kept in sync with the list of profiles.
-    f profiles.callStackProfile
-  , f profiles.costCentreStackProfile
-  ]
-
--------------------------------------------------------------------------------
--- Internal Helpers
--------------------------------------------------------------------------------
-
-{- |
-Internal helper.
--}
-with :: (Foldable f, Monoid r) => (s -> f t) -> (t -> r) -> s -> r
-with = flip ((.) . foldMap)
-
-{- |
-Internal helper.
-
-Convert seconds to milliseconds.
--}
-toMicro :: Double -> Int
-toMicro seconds = round (seconds * 1_000_000)
-
-{- |
-Internal helper.
-Wrapper that provides a `Semigroup` instance for `gcd`.
--}
-newtype GCD a = GCD {getGCD :: a}
-
-instance (Integral a) => Semigroup (GCD a) where
-  (<>) :: GCD a -> GCD a -> GCD a
-  x <> y = GCD{getGCD = x.getGCD `gcd` y.getGCD}
+  defConfig = def :: processorConfig
+  noDefault = "The default configuration has no " <> symbolVal field <> ": " <> show defConfig
+{-# INLINE getDefaultField #-}
