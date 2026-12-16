@@ -10,8 +10,6 @@ module GHC.Eventlog.Live.Options (
   eventlogSocketTimeoutExponentParser,
   heapProfBreakdownParser,
   eventlogLogFileParser,
-  eventlogFlushIntervalSParser,
-  eventlogFlushIntervalLeniencyParser,
   verbosityParser,
 ) where
 
@@ -138,49 +136,6 @@ eventlogLogFileParser =
         <> O.metavar "FILE"
         <> O.help "Use file to log binary eventlog data."
     )
-
---------------------------------------------------------------------------------
--- Batch Interval
-
-{- |
-Parser for the eventlog flush interval.
--}
-eventlogFlushIntervalSParser :: O.Parser Double
-eventlogFlushIntervalSParser =
-  O.option O.auto . mconcat $
-    [ O.long "eventlog-flush-interval"
-    , O.metavar "SECONDS"
-    , O.helpDoc . Just . OP.vcat . fmap OP.pretty $
-        [ "Eventlog flush interval in seconds."
-        , "Should match the option passed to the application."
-        ]
-    , O.value defaultEventlogFlushIntervalS
-    ]
-
-{- |
-Internal helper.
-The default interval in which the eventlog is flushed in seconds.
--}
-defaultEventlogFlushIntervalS :: Double
-defaultEventlogFlushIntervalS = 1
-
-{- |
-Parser for the eventlog flush interval leniency multiplier.
--}
-eventlogFlushIntervalLeniencyParser :: O.Parser Double
-eventlogFlushIntervalLeniencyParser =
-  O.option O.auto . mconcat $
-    [ O.long "eventlog-flush-interval-leniency"
-    , O.metavar "MULTIPLIER"
-    , O.helpDoc . Just . OP.vcat . fmap OP.pretty $
-        [ "Multiplier for the --eventlog-flush-interval."
-        , "Provides some leniency to avoid out-of-order events."
-        ]
-    , O.value defaultEventlogFlushIntervalLeniency
-    ]
-
-defaultEventlogFlushIntervalLeniency :: Double
-defaultEventlogFlushIntervalLeniency = 1.5
 
 --------------------------------------------------------------------------------
 -- Verbosity
