@@ -1,8 +1,8 @@
 {-# LANGUAGE OverloadedStrings #-}
 
 {- |
-Module      : GHC.Eventlog.Live.Sample
-Description : Representation for OTLP stack samples.
+Module      : GHC.Eventlog.Live.Types.Profiles
+Description : Representation for profiles.
 Stability   : experimental
 Portability : portable
 -}
@@ -10,7 +10,8 @@ module GHC.Eventlog.Live.Types.Profiles (
   -- * Samples
   SomeSamples (..),
   KnownProfile (..),
-  profileConfig,
+  getProfileConf,
+  forEachKnownProfile,
 
   -- * Sample superclass
   IsSample,
@@ -25,7 +26,7 @@ import Data.Aeson.Types (Encoding, KeyValue (..), KeyValueOmit (..), ToJSON (..)
 import Data.Default (Default)
 import Data.Int (Int64)
 import Data.Kind (Constraint, Type)
-import Data.Proxy (Proxy)
+import Data.Proxy (Proxy (..))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Vector (Vector)
@@ -38,7 +39,7 @@ import GHC.TypeLits (KnownSymbol, Symbol, symbolVal)
 import IpeDB.Types.SrcLoc (Range (..), SrcLoc (..))
 
 --------------------------------------------------------------------------------
--- Samples
+-- SomeSamples
 --------------------------------------------------------------------------------
 
 type SomeSamples :: Type
@@ -90,9 +91,25 @@ class
   type GetProfileMetricType profile :: Type
   type GetProfileMetricUnit profile :: Symbol
 
-profileConfig :: forall profile. (KnownProfile profile) => Proxy profile -> Profiles -> Maybe (GetProfileConf profile)
-profileConfig (_profile :: Proxy profile) = getField @profile
-{-# INLINE profileConfig #-}
+{- |
+Get the configuration for some `KnownProfile` from the `Profiles` record.
+-}
+getProfileConf :: forall profile. (KnownProfile profile) => Proxy profile -> Profiles -> Maybe (GetProfileConf profile)
+getProfileConf (_profile :: Proxy profile) = getField @profile
+{-# INLINE getProfileConf #-}
+
+{- |
+Evaluate a function for each known profile.
+-}
+forEachKnownProfile :: (forall profile. (KnownProfile profile) => Proxy profile -> a) -> [a]
+forEachKnownProfile f =
+  [ -- NOTE: This should be kept in sync with the list of profiles.
+    f (Proxy @"callStackProfile")
+  , f (Proxy @"costCentreStackProfile")
+  ]
+
+-- NOTE: This should be kept in sync with the list of profiles.
+--       Specifically, there should be a `KnownProfile` instance for every profile.
 
 instance KnownProfile "callStackProfile" where
   type GetProfileConf "callStackProfile" = CallStackProfile

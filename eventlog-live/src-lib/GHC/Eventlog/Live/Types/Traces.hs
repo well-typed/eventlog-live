@@ -1,8 +1,8 @@
 {-# LANGUAGE OverloadedStrings #-}
 
 {- |
-Module      : GHC.Eventlog.Live.Span
-Description : Representation for OTLP spans.
+Module      : GHC.Eventlog.Live.Types.Traces
+Description : Representation for traces.
 Stability   : experimental
 Portability : portable
 -}
@@ -10,7 +10,8 @@ module GHC.Eventlog.Live.Types.Traces (
   -- * Known Spans
   SomeSpans (..),
   KnownTrace (..),
-  traceConfig,
+  getTraceConf,
+  forEachKnownTrace,
 
   -- * Span superclass
   IsSpan,
@@ -36,7 +37,7 @@ import Data.HashMap.Strict qualified as HM
 import Data.Hashable (Hashable)
 import Data.Kind (Constraint, Type)
 import Data.Machine (ProcessT, await, construct, yield)
-import Data.Proxy (Proxy)
+import Data.Proxy (Proxy (..))
 import Data.Text (Text)
 import GHC.Eventlog.Live.Config (CapabilityUsageSpan (..), IsTraceProcessorConfig, ThreadStateSpan (..), Traces (..))
 import GHC.Eventlog.Live.Types.Attribute (Attrs)
@@ -47,7 +48,7 @@ import System.Random (StdGen, initStdGen)
 import System.Random.Compat (uniformByteString)
 
 --------------------------------------------------------------------------------
--- Known Spans
+-- SomeSpans
 --------------------------------------------------------------------------------
 
 type SomeSpans :: Type
@@ -89,9 +90,25 @@ class
   where
   type GetTraceConf trace :: Type
 
-traceConfig :: forall trace. (KnownTrace trace) => Proxy trace -> Traces -> Maybe (GetTraceConf trace)
-traceConfig (_trace :: Proxy trace) = getField @trace
-{-# INLINE traceConfig #-}
+{- |
+Get the configuration for some `KnownTrace` from the `Traces` record.
+-}
+getTraceConf :: forall trace. (KnownTrace trace) => Proxy trace -> Traces -> Maybe (GetTraceConf trace)
+getTraceConf (_trace :: Proxy trace) = getField @trace
+{-# INLINE getTraceConf #-}
+
+{- |
+Evaluate a function for each known trace.
+-}
+forEachKnownTrace :: (forall trace. (KnownTrace trace) => Proxy trace -> a) -> [a]
+forEachKnownTrace f =
+  [ -- NOTE: This should be kept in sync with the list of traces.
+    f (Proxy @"capabilityUsage")
+  , f (Proxy @"threadState")
+  ]
+
+-- NOTE: This should be kept in sync with the list of traces.
+--       Specifically, there should be a `KnownTrace` instance for every trace.
 
 instance KnownTrace "capabilityUsage" where
   type GetTraceConf "capabilityUsage" = CapabilityUsageSpan

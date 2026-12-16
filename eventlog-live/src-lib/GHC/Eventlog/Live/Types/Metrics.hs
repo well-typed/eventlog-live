@@ -1,8 +1,8 @@
 {-# LANGUAGE OverloadedStrings #-}
 
 {- |
-Module      : GHC.Eventlog.Live.Metric
-Description : Representation for OTLP metrics.
+Module      : GHC.Eventlog.Live.Types.Metrics
+Description : Representation of metrics.
 Stability   : experimental
 Portability : portable
 -}
@@ -11,7 +11,9 @@ module GHC.Eventlog.Live.Types.Metrics (
   SomeMetrics (..),
   KnownMetric (..),
   getMetrics,
-  metricConfig,
+  getMetricConf,
+  isMetricInternal,
+  forEachKnownMetric,
 
   -- ** Monotonicity
   Monotonicity (..),
@@ -55,6 +57,7 @@ import Data.Default (Default)
 import Data.Functor ((<&>))
 import Data.Int (Int16, Int32, Int64, Int8)
 import Data.Kind (Constraint, Type)
+import Data.List (isPrefixOf)
 import Data.Proxy (Proxy (..))
 import Data.Semigroup qualified as Semigroup
 import Data.Text (Text)
@@ -69,7 +72,7 @@ import GHC.Records (HasField (..))
 import GHC.TypeLits (KnownSymbol (..), Symbol, sameSymbol, symbolVal)
 
 --------------------------------------------------------------------------------
--- Known Metrics
+-- SomeMetrics
 --------------------------------------------------------------------------------
 
 type SomeMetrics :: Type
@@ -95,6 +98,10 @@ someMetricsToKV (SomeMetrics (metric :: Proxy metric) metrics) =
     ]
 {-# INLINE someMetricsToKV #-}
 
+--------------------------------------------------------------------------------
+-- KnownMetric & Instances
+--------------------------------------------------------------------------------
+
 type KnownMetric :: Symbol -> Constraint
 class
   ( HasField metric Metrics (Maybe (GetMetricConf metric))
@@ -119,9 +126,55 @@ getMetrics ::
 getMetrics metric (SomeMetrics metric' metrics) =
   sameSymbol metric metric' <&> \Refl -> metrics
 
-metricConfig :: forall metric. (KnownMetric metric) => Proxy metric -> Metrics -> Maybe (GetMetricConf metric)
-metricConfig (_metric :: Proxy metric) = getField @metric
-{-# INLINE metricConfig #-}
+{- |
+Get the configuration for some `KnownMetric` from the `Metrics` record.
+-}
+getMetricConf :: forall metric. (KnownMetric metric) => Proxy metric -> Metrics -> Maybe (GetMetricConf metric)
+getMetricConf (_metric :: Proxy metric) = getField @metric
+{-# INLINE getMetricConf #-}
+
+{- |
+Determine whether or not a `KnownMetric` is internal.
+-}
+isMetricInternal :: forall metric. (KnownMetric metric) => Proxy metric -> Bool
+isMetricInternal metric = "internal" `isPrefixOf` symbolVal metric
+
+{- |
+Evaluate a function for each known metric.
+-}
+forEachKnownMetric :: (forall metric. (KnownMetric metric) => Proxy metric -> a) -> [a]
+forEachKnownMetric f =
+  [ -- NOTE: This should be kept in sync with the list of metrics.
+    f (Proxy @"heapAllocated")
+  , f (Proxy @"heapSize")
+  , f (Proxy @"blocksSize")
+  , f (Proxy @"heapLive")
+  , f (Proxy @"memCurrent")
+  , f (Proxy @"memNeeded")
+  , f (Proxy @"memReturned")
+  , f (Proxy @"gcCopied")
+  , f (Proxy @"gcSlop")
+  , f (Proxy @"gcFragmentation")
+  , f (Proxy @"heapProfSample")
+  , f (Proxy @"capabilityUsage")
+  , f (Proxy @"productivity")
+  , f (Proxy @"sparksCreated")
+  , f (Proxy @"sparksDud")
+  , f (Proxy @"sparksOverflowed")
+  , f (Proxy @"sparksConverted")
+  , f (Proxy @"sparksFizzled")
+  , f (Proxy @"sparksGarbageCollected")
+  , f (Proxy @"sparksRemaining")
+  , f (Proxy @"internalEventCount")
+  , f (Proxy @"internalExportedLogs")
+  , f (Proxy @"internalRejectedLogs")
+  , f (Proxy @"internalExportedMetrics")
+  , f (Proxy @"internalRejectedMetrics")
+  , f (Proxy @"internalExportedSamples")
+  , f (Proxy @"internalRejectedSamples")
+  , f (Proxy @"internalExportedSpans")
+  , f (Proxy @"internalRejectedSpans")
+  ]
 
 -- NOTE: This should be kept in sync with the list of metrics.
 --       Specifically, there should be a `KnownMetric` instance for every metric.

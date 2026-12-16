@@ -1,8 +1,8 @@
 {-# LANGUAGE OverloadedStrings #-}
 
 {- |
-Module      : GHC.Eventlog.Live.LogRecord
-Description : Representation for OTLP log records.
+Module      : GHC.Eventlog.Live.Types.Logs
+Description : Representation of logs.
 Stability   : experimental
 Portability : portable
 -}
@@ -10,7 +10,8 @@ module GHC.Eventlog.Live.Types.Logs (
   -- * Logs
   SomeLogs (..),
   KnownLog (..),
-  logConfig,
+  getLogConf,
+  forEachKnownLog,
 
   -- * Log record superclass
   IsLogRecord,
@@ -23,7 +24,7 @@ module GHC.Eventlog.Live.Types.Logs (
 import Data.Aeson.Types (Encoding, KeyValue (..), KeyValueOmit (..), ToJSON (..), Value (..), pairs)
 import Data.Default (Default)
 import Data.Kind (Constraint, Type)
-import Data.Proxy (Proxy)
+import Data.Proxy (Proxy (..))
 import Data.Text (Text)
 import GHC.Eventlog.Live.Config
 import GHC.Eventlog.Live.Types.Attribute (Attrs)
@@ -33,7 +34,7 @@ import GHC.Records (HasField (..))
 import GHC.TypeLits (KnownSymbol, Symbol, symbolVal)
 
 -------------------------------------------------------------------------------
--- KnownLog & Instances
+-- SomeLogs
 -------------------------------------------------------------------------------
 
 type SomeLogs :: Type
@@ -59,6 +60,10 @@ someLogsToKV (SomeLogs (log_ :: Proxy log) logs) =
     ]
 {-# INLINE someLogsToKV #-}
 
+-------------------------------------------------------------------------------
+-- KnownLog & Instances
+-------------------------------------------------------------------------------
+
 type KnownLog :: Symbol -> Constraint
 class
   ( HasField log Logs (Maybe (GetLogConf log))
@@ -71,9 +76,27 @@ class
   where
   type GetLogConf log :: Type
 
-logConfig :: forall log. (KnownLog log) => Proxy log -> Logs -> Maybe (GetLogConf log)
-logConfig (_log :: Proxy log) = getField @log
-{-# INLINE logConfig #-}
+{- |
+Get the configuration for some `KnownLog` from the `Logs` record.
+-}
+getLogConf :: forall log. (KnownLog log) => Proxy log -> Logs -> Maybe (GetLogConf log)
+getLogConf (_log :: Proxy log) = getField @log
+{-# INLINE getLogConf #-}
+
+{- |
+Evaluate a function for each known log.
+-}
+forEachKnownLog :: (forall log. (KnownLog log) => Proxy log -> a) -> [a]
+forEachKnownLog f =
+  [ -- NOTE: This should be kept in sync with the list of logs.
+    f (Proxy @"threadLabel")
+  , f (Proxy @"userMarker")
+  , f (Proxy @"userMessage")
+  , f (Proxy @"internalLogMessage")
+  ]
+
+-- NOTE: This should be kept in sync with the list of logs.
+--       Specifically, there should be a `KnownLog` instance for every log.
 
 instance KnownLog "threadLabel" where
   type GetLogConf "threadLabel" = ThreadLabelLog
