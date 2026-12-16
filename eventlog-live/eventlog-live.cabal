@@ -188,6 +188,7 @@ library
     GHC.Eventlog.Live.Processor.Logs
     GHC.Eventlog.Live.Processor.Profiles
     GHC.Eventlog.Live.Processor.Threads
+    GHC.Eventlog.Live.Util.GCD
 
   build-depends:
     aeson >=2.2 && <2.3,
