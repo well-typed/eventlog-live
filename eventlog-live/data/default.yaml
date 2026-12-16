@@ -227,3 +227,10 @@ processors:
       name: ghc_eventlog_ThreadState
       description: A trace of thread state changes (either running or stopped).
       enabled: false # These spans easily overwhelm most OTLP receivers
+
+# Configuration for the eventlog receivers. This section will expand in future
+# releases to permit the configuration of the eventlog source.
+receivers:
+  # This multiplier is applied to the inferred eventlog flush interval to avoid
+  # out-of-order events in analyses that require ordered events.
+  eventlog_flush_interval_leniency: 1.5
