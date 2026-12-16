@@ -1,6 +1,6 @@
 {- |
 Module      : GHC.Eventlog.Live.Types.Thread
-Description : Reprsentation for thread data.
+Description : Representation for GHC RTS thread IDs.
 Stability   : experimental
 Portability : portable
 -}

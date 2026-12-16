@@ -9,6 +9,7 @@ module GHC.Eventlog.Live.App.Environment (
   lookupLogLevel,
   ServiceName (..),
   ResourceAttributes (..),
+  toResource,
 
   -- * OpenTelemetry Exporter Options
   ExporterOptions (..),
@@ -34,7 +35,6 @@ import Control.Monad.Trans.Except (ExceptT, throwE)
 import Data.CaseInsensitive qualified as CI
 import Data.Default (Default (..))
 import Data.Foldable (for_)
-import Data.Hashable (Hashable)
 import Data.List qualified as L
 import Data.Maybe (catMaybes, fromMaybe)
 import Data.Text (Text)
@@ -43,7 +43,10 @@ import Data.Text.Encoding qualified as TE
 import Data.Traversable (for)
 import Data.Word (Word16)
 import GHC.Eventlog.Live.Logger (Logger, logTrace, logWarn)
+import GHC.Eventlog.Live.Types.Attribute ((~=))
+import GHC.Eventlog.Live.Types.Resource (Resource (..), ServiceName (..))
 import GHC.Eventlog.Live.Types.Severity (Severity (..), fromSeverityString)
+import GHC.IsList (IsList (..))
 import GHC.IsList qualified as IsList
 import GHC.Records (HasField (..))
 import Network.URI (URI (..), URIAuth (..))
@@ -99,17 +102,18 @@ lookupLogLevel = do
 -- OpenTelemetry Resource Attributes
 
 {- |
-OpenTelemetry Service Name.
--}
-newtype ServiceName = ServiceName {serviceName :: Text}
-  deriving newtype (Eq, Hashable, Show)
-
-{- |
 OpenTelemetry Resource Attributes.
 -}
 newtype ResourceAttributes = ResourceAttributes
   { resourceAttributeBaggage :: Baggage
   }
+
+{- |
+Construct a `Resource` from `ResourceAttributes`.
+-}
+toResource :: ResourceAttributes -> Resource
+toResource resourceAttributes =
+  Resource{attrs = fromList [k ~= v | (k, v) <- resourceAttributes.attributes]}
 
 {- |
 Internal helper.

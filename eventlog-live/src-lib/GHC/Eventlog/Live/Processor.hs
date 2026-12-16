@@ -17,7 +17,7 @@ import Data.DList qualified as D
 import Data.Machine (ProcessT, asParts, mapping, traversing, (~>))
 import Data.Monoid (Sum (..))
 import Data.Proxy (Proxy (..))
-import GHC.Eventlog.Live.Config (FullConfig (..))
+import GHC.Eventlog.Live.Config (Config, FullConfig (..))
 import GHC.Eventlog.Live.Logger (ExportResult (..), InternalMetric (..), InternalTelemetry (..), Logger, Scoped (..))
 import GHC.Eventlog.Live.Machine.Core (Tick, deltaToCumulative)
 import GHC.Eventlog.Live.Machine.Core qualified as M
@@ -99,26 +99,26 @@ instance ToJSON ExportRequest where
 -- Create machine that processes eventlog data into telemetry data
 processEventlogTelemetry ::
   Logger IO ->
-  FullConfig ->
+  Config ->
   Resource ->
   InstrumentationScope ->
   Maybe HeapProfBreakdown ->
   DB.Table CC.CostCentreId CC.CostCentre ->
   DB.Table IP.InfoProvId IP.InfoProv ->
   ProcessT (WithMetaDataT IO) (Tick Event) (Tick ExportRequest)
-processEventlogTelemetry logger fullConfig resource scope maybeHeapProfBreakdown ccdb ipedb =
+processEventlogTelemetry logger config resource scope maybeHeapProfBreakdown ccdb ipedb =
   M.fanoutTick
     [ -- Process the heap events.
-      processHeapEvents logger (Just ipedb) maybeHeapProfBreakdown fullConfig
+      processHeapEvents logger (Just ipedb) maybeHeapProfBreakdown config
         ~> mapping (fmap (fmap Telemetry'Metrics))
     , -- Process the log events.
-      processLogEvents fullConfig
+      processLogEvents config
         ~> mapping (fmap (fmap Telemetry'Logs))
     , -- Process the thread events.
-      processThreadEvents logger fullConfig
+      processThreadEvents logger config
         ~> mapping (fmap (fmap (either Telemetry'Metrics Telemetry'Spans)))
     , -- Process the profile events.
-      processProfileEvents logger ccdb ipedb fullConfig
+      processProfileEvents logger ccdb ipedb config
         ~> mapping (fmap (fmap Telemetry'Samples))
     ]
     ~> M.liftTick
@@ -138,38 +138,38 @@ Create the machine that processes internal telemetry data
 NOTE: This process only takes a stream of inputs to use their tick.
 -}
 processInternalTelemetry ::
-  FullConfig ->
+  Config ->
   Resource ->
   InstrumentationScope ->
   ProcessT IO (Tick (Scoped InternalTelemetry)) (Tick ExportRequest)
-processInternalTelemetry fullConfig resource scope =
+processInternalTelemetry config resource scope =
   mapping (fmap (.unScope))
     ~> M.fanoutTick
       [ -- Process internal log messages.
-        CL.process (Proxy @"internalLogMessage") processLogRecords fullConfig
+        CL.process (Proxy @"internalLogMessage") processLogRecords config
           ~> M.liftTick (mapping $ D.singleton . Telemetry'Logs)
       , -- Process internal metrics.
         M.fanoutTick
           [ -- Process internal event counts.
-            CM.process (Proxy @"internalEventCount") processEventCount fullConfig
+            CM.process (Proxy @"internalEventCount") processEventCount config
               ~> M.liftTick (mapping D.singleton)
           , -- Process internal exported log counts.
-            CM.processAllWith fullConfig processExportLogs $
+            CM.processAllWith config processExportLogs $
               select (Proxy @"internalExportedLogs") (.exported)
                 :&: select (Proxy @"internalRejectedLogs") (.rejected)
                 :&: End
           , -- Process internal exported metric counts.
-            CM.processAllWith fullConfig processExportMetrics $
+            CM.processAllWith config processExportMetrics $
               select (Proxy @"internalExportedMetrics") (.exported)
                 :&: select (Proxy @"internalRejectedMetrics") (.rejected)
                 :&: End
           , -- Process internal exported sample counts.
-            CM.processAllWith fullConfig processExportSamples $
+            CM.processAllWith config processExportSamples $
               select (Proxy @"internalExportedSamples") (.exported)
                 :&: select (Proxy @"internalRejectedSamples") (.rejected)
                 :&: End
           , -- Process internal exported span counts.
-            CM.processAllWith fullConfig processExportSpans $
+            CM.processAllWith config processExportSpans $
               select (Proxy @"internalExportedSpans") (.exported)
                 :&: select (Proxy @"internalRejectedSpans") (.rejected)
                 :&: End

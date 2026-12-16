@@ -1,6 +1,6 @@
 {- |
-Module      : GHC.Eventlog.Live.Types.Group
-Description : Reprsentation for grouped data.
+Module      : GHC.Eventlog.Live.Machine.Analysis.Group
+Description : Generic grouping.
 Stability   : experimental
 Portability : portable
 -}

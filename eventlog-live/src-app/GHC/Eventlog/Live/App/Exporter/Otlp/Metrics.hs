@@ -21,7 +21,7 @@ import Data.Semigroup (Sum (..))
 import Data.Vector qualified as V
 import Data.Word (Word16, Word32, Word64, Word8)
 import GHC.Eventlog.Live.App.Exporter.Otlp.Core (CanExportToConsole, CanExportToOltpViaHttpProtobuf (..), ExportError (..), Exporter (..), export, ifNonEmpty, messageWith, toMaybeKeyValues)
-import GHC.Eventlog.Live.Config (FullConfig)
+import GHC.Eventlog.Live.Config (Config)
 import GHC.Eventlog.Live.Config qualified as C
 import GHC.Eventlog.Live.Logger (ExportResult (..), InternalMetric (..), Logger, logException, logMetric)
 import GHC.Eventlog.Live.Types.Metrics (KnownMetric (..), KnownMetricKind (..), KnownMetricType (..), KnownMetricUnit (..), Metric (..), SAggregationTemporality (..), SMetricKind (..), SMetricType (..), SMonotonicity (..), SomeMetrics (..), metricConfig, toUCUM)
@@ -150,15 +150,15 @@ toScopeMetrics instrumentationScope metrics =
 {-# INLINE toScopeMetrics #-}
 
 toMetric ::
-  FullConfig ->
+  Config ->
   SomeMetrics ->
   Maybe OM.Metric
-toMetric fullConfig (SomeMetrics (metric :: Proxy metric) measurements) = do
+toMetric config (SomeMetrics (metric :: Proxy metric) measurements) = do
   metricData <- toMetric'Data metric (metricToNumberDataPoint metric <$> measurements)
   pure $
     messageWith $
-      [ OM.name .~ C.processorName (.metrics) (metricConfig $ Proxy @metric) fullConfig
-      , maybe id (OM.description .~) $ C.processorDescription (.metrics) (metricConfig $ Proxy @metric) fullConfig
+      [ OM.name .~ C.processorName (.metrics) (getMetricconf $ Proxy @metric) config
+      , maybe id (OM.description .~) $ C.processorDescription (.metrics) (getMetricconf $ Proxy @metric) config
       , OM.unit .~ toUCUM (metricUnitSing (Proxy @(GetMetricUnit metric)))
       , OM.maybe'data' .~ Just metricData
       ]

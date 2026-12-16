@@ -1,6 +1,6 @@
 {- |
 Module      : GHC.Eventlog.Live.Types.Capability
-Description : Reprsentation for capability data.
+Description : Representation for GHC RTS capability numbers.
 Stability   : experimental
 Portability : portable
 -}

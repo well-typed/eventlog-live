@@ -31,14 +31,14 @@ import Data.Kind (Type)
 import Data.Machine (Process, ProcessT, asParts, echo, mapping, (~>))
 import Data.Proxy (Proxy (..))
 import Data.Semigroup (Last (..), Sum (..))
-import GHC.Eventlog.Live.Config (FullConfig)
+import GHC.Eventlog.Live.Config (Config)
 import GHC.Eventlog.Live.Config qualified as C
 import GHC.Eventlog.Live.Machine.Core (Tick)
 import GHC.Eventlog.Live.Machine.Core qualified as M
 import GHC.Eventlog.Live.Processor.Core (runIf)
 import GHC.Eventlog.Live.Types.Group (Group, GroupBy, GroupedBy)
 import GHC.Eventlog.Live.Types.Group qualified as DG
-import GHC.Eventlog.Live.Types.Metrics (KnownMetric (..), KnownMetricKind (..), Metric (..), SAggregationTemporality (..), SMetricKind (..), SomeMetrics (..), metricConfig)
+import GHC.Eventlog.Live.Types.Metrics (KnownMetric (..), KnownMetricKind (..), Metric (..), SAggregationTemporality (..), SMetricKind (..), SomeMetrics (..))
 import GHC.TypeLits (Symbol)
 
 --------------------------------------------------------------------------------
@@ -66,7 +66,7 @@ process ::
   (Monad m, KnownMetric metric) =>
   Proxy metric ->
   ProcessT m i (Metric (GetMetricType metric)) ->
-  FullConfig ->
+  Config ->
   ProcessT m (Tick i) (Tick SomeMetrics)
 process (metric :: Proxy metric) processor =
   processWith @metric (processorFor metric processor)
@@ -84,14 +84,14 @@ processorFor (metric :: Proxy metric) processor =
 processWith ::
   forall metric m a b c.
   MetricProcessor metric m a b c ->
-  FullConfig ->
+  Config ->
   ProcessT m (Tick a) (Tick SomeMetrics)
-processWith MetricProcessor{..} fullConfig =
-  runIf (C.processorEnabled (.metrics) (metricConfig $ Proxy @metric) fullConfig) $
+processWith MetricProcessor{..} config =
+  runIf (C.getEnabled (Proxy @"metrics") (Proxy @metric) config) $
     M.liftTick processor
-      ~> aggregate aggregators (C.processorAggregationBatches (.metrics) (metricConfig $ Proxy @metric) fullConfig)
+      ~> aggregate aggregators (C.getAggregationStrategy (.metrics) (metricConfig $ Proxy @metric) config)
       ~> M.liftTick (mapping ungroup ~> asParts ~> mapping D.singleton)
-      ~> M.batchByTicks (C.processorExportBatches (.metrics) (metricConfig $ Proxy @metric) fullConfig)
+      ~> M.batchByTicks (C.processorExportBatches (.metrics) (metricConfig $ Proxy @metric) config)
       ~> M.liftTick (mapping $ SomeMetrics (Proxy @metric) . D.toList)
 {-# INLINE processWith #-}
 
@@ -118,10 +118,10 @@ data MetricProcessors metrics m a where
 {- |
 Check if /any/ of the t`MetricProcessors` is enabled.
 -}
-anyProcessorEnabled :: FullConfig -> MetricProcessors metrics m i -> Bool
-anyProcessorEnabled _fullConfig End = False
-anyProcessorEnabled fullConfig ((_ :: MetricProcessor metric m i a b) :&: rest) =
-  C.processorEnabled (.metrics) (metricConfig $ Proxy @metric) fullConfig || anyProcessorEnabled fullConfig rest
+anyProcessorEnabled :: Config -> MetricProcessors metrics m i -> Bool
+anyProcessorEnabled _config End = False
+anyProcessorEnabled config ((_ :: MetricProcessor metric m i a b) :&: rest) =
+  C.getEnabled (Proxy @"metrics") (Proxy @metric) config || anyProcessorEnabled config rest
 
 select ::
   (Monad m, KnownMetric metric) =>
@@ -136,12 +136,12 @@ processAllWith ::
   forall metrics m i a.
   (Monad m) =>
   -- | The full configuration.
-  FullConfig ->
+  Config ->
   ProcessT m i a ->
   MetricProcessors metrics m a ->
   ProcessT m (Tick i) (Tick (DList SomeMetrics))
-processAllWith fullConfig preprocessor processors =
-  runIf (anyProcessorEnabled fullConfig processors) $
+processAllWith config preprocessor processors =
+  runIf (anyProcessorEnabled config processors) $
     M.liftTick preprocessor
       ~> M.fanoutTick
         [ processor ~> M.liftTick (mapping D.singleton)
@@ -150,7 +150,7 @@ processAllWith fullConfig preprocessor processors =
  where
   processAllWith' :: MetricProcessors metrics' m a -> [ProcessT m (Tick a) (Tick SomeMetrics)]
   processAllWith' End = []
-  processAllWith' (p :&: ps) = processWith p fullConfig : processAllWith' ps
+  processAllWith' (p :&: ps) = processWith p config : processAllWith' ps
 
 --------------------------------------------------------------------------------
 -- Metric Aggregators

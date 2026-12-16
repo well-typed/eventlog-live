@@ -1,5 +1,5 @@
 {- |
-Module      : GHC.Eventlog.Live.Severity
+Module      : GHC.Eventlog.Live.Types.Severity
 Description : Representation for OTLP log record severities.
 Stability   : experimental
 Portability : portable

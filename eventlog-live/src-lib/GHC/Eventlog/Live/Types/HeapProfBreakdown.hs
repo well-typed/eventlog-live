@@ -2,7 +2,7 @@
 
 {- |
 Module      : GHC.Eventlog.Live.Types.HeapProfBreakdown
-Description : Utilities for GHC heap profiling breakdowns.
+Description : Representation for GHC heap profile breakdowns.
 Stability   : experimental
 Portability : portable
 -}

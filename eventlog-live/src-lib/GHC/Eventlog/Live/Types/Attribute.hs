@@ -1,6 +1,6 @@
 {- |
-Module      : GHC.Eventlog.Live.Attribute
-Description : Representation for OTLP attributes.
+Module      : GHC.Eventlog.Live.Types.Attribute
+Description : Representation for attributes.
 Stability   : experimental
 Portability : portable
 -}

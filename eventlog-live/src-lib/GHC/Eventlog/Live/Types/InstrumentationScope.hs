@@ -1,5 +1,11 @@
 {-# LANGUAGE OverloadedStrings #-}
 
+{- |
+Module      : GHC.Eventlog.Live.Types.InstrumentationScope
+Description : Representation for OTLP instrumentation scopes.
+Stability   : experimental
+Portability : portable
+-}
 module GHC.Eventlog.Live.Types.InstrumentationScope where
 
 import Data.Aeson.Types (Encoding, KeyValue (..), ToJSON (..), Value (..), pairs)

@@ -20,6 +20,7 @@ import Data.Text.Encoding qualified as TE
 import GHC.Eventlog.Live.App.Environment (ServiceName (..))
 import GHC.Eventlog.Live.Logger (Logger, logDebug)
 import GHC.Eventlog.Live.Source.Core (EventlogSourceHandle (..))
+import GHC.Eventlog.Live.Types.Resource (ServiceInstanceId (..))
 import GHC.Generics (Generic)
 import Options.Applicative.Extra.Feature (Feature (..))
 import Servant (PlainText, throwError)
@@ -62,15 +63,15 @@ control = Feature{flag = "control", isOn = isOn, info = "Cannot start control se
 --------------------------------------------------------------------------------
 
 data ControlHooks = ControlHooks
-  { notifyNewConnection :: ServiceName -> EventlogSourceHandle -> IO ()
-  , notifyEndConnection :: ServiceName -> IO ()
+  { notifyNewConnection :: ServiceName -> ServiceInstanceId -> EventlogSourceHandle -> IO ()
+  , notifyEndConnection :: ServiceName -> ServiceInstanceId -> IO ()
   }
 
 noopControlHooks :: ControlHooks
 noopControlHooks =
   ControlHooks
-    { notifyNewConnection = \_serviceName _eventlogSourceHandle -> pure ()
-    , notifyEndConnection = \_serviceName -> pure ()
+    { notifyNewConnection = \_serviceName _serviceInstanceId _eventlogSourceHandle -> pure ()
+    , notifyEndConnection = \_serviceName _serviceInstanceId -> pure ()
     }
 
 newControlServer :: Logger IO -> Bool -> IO (ControlHooks, Server ControlApi)
@@ -115,29 +116,29 @@ newDisabledControlServer logger corsIgnoreFailures = do
 newEnabledControlServer :: Logger IO -> Bool -> IO (ControlHooks, Server ControlApi)
 newEnabledControlServer logger corsIgnoreFailures = do
   -- Create variable for storing sockets.
-  connectionMapRef <- newIORef @(HashMap ServiceName EventlogSourceHandle) M.empty
+  connectionMapRef <- newIORef @(HashMap (ServiceName, ServiceInstanceId) EventlogSourceHandle) M.empty
   pure (api connectionMapRef, server connectionMapRef)
  where
-  api :: IORef (HashMap ServiceName EventlogSourceHandle) -> ControlHooks
+  api :: IORef (HashMap (ServiceName, ServiceInstanceId) EventlogSourceHandle) -> ControlHooks
   api connectionMapRef = ControlHooks{..}
    where
     -- When notified of a new connection, update the connectionMapRef.
-    notifyNewConnection serviceName eventlogSourceHandle = do
+    notifyNewConnection serviceName serviceInstanceId eventlogSourceHandle = do
       logDebug logger $
-        "New connection for service " <> serviceName.serviceName <> "."
+        "New connection for service " <> serviceName.text <> " instance " <> serviceInstanceId.text <> "."
       atomicModifyIORef' connectionMapRef $ \connectionMap ->
-        let !connectionMap' = M.insert serviceName eventlogSourceHandle connectionMap
+        let !connectionMap' = M.insert (serviceName, serviceInstanceId) eventlogSourceHandle connectionMap
          in (connectionMap', ())
 
     -- When notified of the end of a connection, update the connectionMapRef.
-    notifyEndConnection serviceName = do
+    notifyEndConnection serviceName serviceInstanceId = do
       logDebug logger $
-        "End connection for service " <> serviceName.serviceName <> "."
+        "End connection for service " <> serviceName.text <> " instance " <> serviceInstanceId.text <> "."
       atomicModifyIORef' connectionMapRef $ \connectionMap ->
-        let !connectionMap' = M.delete serviceName connectionMap
+        let !connectionMap' = M.delete (serviceName, serviceInstanceId) connectionMap
          in (connectionMap', ())
 
-  server :: IORef (HashMap ServiceName EventlogSourceHandle) -> Server ControlApi
+  server :: IORef (HashMap (ServiceName, ServiceInstanceId) EventlogSourceHandle) -> Server ControlApi
   server connectionMapRef namespaceText commandText = handleCommand :<|> badCORSPreflight
    where
     badCORSPreflight :: Handler (Union '[BadCORSPreflightAccept, BadCORSPreflightReject])
@@ -148,7 +149,7 @@ newEnabledControlServer logger corsIgnoreFailures = do
         | -- Handle the builtin eventlog-socket commands by name.
           namespaceText == "eventlog-socket"
         , Just command <- eventlogSocketCommandId commandText = do
-            withSocketFor (ServiceName req.serviceName) $ \socket ->
+            withSocketFor (ServiceName req.serviceName) (ServiceInstanceId req.serviceInstanceId) $ \socket ->
               liftIO (SBSL.sendAll socket $ B.encode command)
             respond $ WithStatus @204 NoContent
         -- Handle custom commands.
@@ -164,7 +165,7 @@ newEnabledControlServer logger corsIgnoreFailures = do
                 -- ...construct the user command...
                 let command = C.userCommand namespace (C.CommandId commandId)
                 -- ...send the user command...
-                withSocketFor (ServiceName req.serviceName) $ \socket -> do
+                withSocketFor (ServiceName req.serviceName) (ServiceInstanceId req.serviceInstanceId) $ \socket -> do
                   liftIO (SBSL.sendAll socket $ B.encode command)
                 -- ...respond with a success status.
                 respond $ WithStatus @204 NoContent
@@ -172,17 +173,17 @@ newEnabledControlServer logger corsIgnoreFailures = do
           let errorMessage="Unknown command "<>T.unpack commandText
           respond $ WithStatus @404 CustomCommandError{..}
 
-    withSocketFor :: ServiceName -> (Socket -> Handler ()) -> Handler ()
-    withSocketFor serviceName action = do
+    withSocketFor :: ServiceName -> ServiceInstanceId -> (Socket -> Handler ()) -> Handler ()
+    withSocketFor serviceName serviceInstanceId action = do
       connectionMap <- liftIO (readIORef connectionMapRef)
-      case M.lookup serviceName connectionMap of
+      case M.lookup (serviceName, serviceInstanceId) connectionMap of
         -- If the service is not known, return a 404.
         Nothing ->
           throwError
             ServerError
               { errHTTPCode = 404
               , errReasonPhrase = "Not Found"
-              , errBody = BSL.fromStrict . TE.encodeUtf8 $ "Could not find eventlog socket for service " <> serviceName.serviceName <> "."
+              , errBody = BSL.fromStrict . TE.encodeUtf8 $ "Could not find eventlog socket for service " <> serviceName.text <> " instance " <> serviceInstanceId.text <> "."
               , errHeaders = []
               }
         -- If the service telemetry is streamed from stdin or a file, return a 400.
@@ -191,7 +192,7 @@ newEnabledControlServer logger corsIgnoreFailures = do
             ServerError
               { errHTTPCode = 400
               , errReasonPhrase = "Bad Request"
-              , errBody = BSL.fromStrict . TE.encodeUtf8 $ "The telemetry for service " <> serviceName.serviceName <> " is streamed from stdin."
+              , errBody = BSL.fromStrict . TE.encodeUtf8 $ "The telemetry for service " <> serviceName.text <> " instance " <> serviceInstanceId.text <> " is streamed from stdin."
               , errHeaders = []
               }
         Just (EventlogSourceHandleFile _h) ->
@@ -199,7 +200,7 @@ newEnabledControlServer logger corsIgnoreFailures = do
             ServerError
               { errHTTPCode = 400
               , errReasonPhrase = "Bad Request"
-              , errBody = BSL.fromStrict . TE.encodeUtf8 $ "The telemetry for service " <> serviceName.serviceName <> " is streamed from a file."
+              , errBody = BSL.fromStrict . TE.encodeUtf8 $ "The telemetry for service " <> serviceName.text <> " instance " <> serviceInstanceId.text <> " is streamed from a file."
               , errHeaders = []
               }
         -- If the service telemetry is streamed from a socket, continue.
@@ -258,8 +259,9 @@ instance ToJSON CustomCommandError where
 --------------------------------------------------------------------------------
 -- CommandReq
 
-newtype CommandReq = CommandReq
-  { serviceName :: Text
+data CommandReq = CommandReq
+  { serviceName :: !Text
+  , serviceInstanceId :: !Text
   }
   deriving (Generic, Show)
 
