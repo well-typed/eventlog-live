@@ -27,6 +27,7 @@ module GHC.Eventlog.Live.Logger (
   stderrLogger,
   mkStderrLogger,
   handleLogger,
+  LogChan,
   chanLogger,
   chanSource,
   lossyChanSource,
@@ -367,10 +368,13 @@ withSeverityColor maybeSeverity handle action = do
         let setDefaultColor = hSetSGR handle [SetDefaultColor Foreground]
         bracket_ setVerbosityColor setDefaultColor $ action handle
 
+-- | The type of log channels.
+type LogChan = Chan (Tick (Scoped InternalTelemetry))
+
 {- |
 A `Logger` that writes the internal telemetry data to a channel.
 -}
-chanLogger :: Chan (Tick (Scoped InternalTelemetry)) -> Logger IO
+chanLogger :: LogChan -> Logger IO
 chanLogger chan =
   Logger . CCA.LogAction $ \x -> do
     traverse (traverse addTimeUnixNano) x >>= \x' ->
