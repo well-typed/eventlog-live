@@ -2,15 +2,18 @@
 
 {- |
 Module      : GHC.Eventlog.Live.Config.Default.Raw
-Description : The implementation of @eventlog-live@.
+Description : The default configuration and JSON schema.
 Stability   : experimental
 Portability : portable
+
+This module reads the default configuration file and its corresponding JSON
+schema from the @data@ directory. Moreover, it exports the helper function
+`decodeDefaultConfigOrThrow` used by "GHC.Eventlog.Live.Config.Default".
+It is defined here due to Template Haskell's staging restriction.
 -}
 module GHC.Eventlog.Live.Config.Default.Raw (
   defaultConfigByteString,
-  defaultConfigString,
   defaultConfigJSONSchemaByteString,
-  defaultConfigJSONSchemaString,
 
   -- * Compile-time only helper functions
   decodeDefaultConfigOrThrow,
@@ -20,8 +23,6 @@ import Data.ByteString (ByteString)
 import Data.FileEmbed (embedFileRelative)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Text qualified as T
-import Data.Text.Encoding qualified as TE
 import Yamlet (FromYaml)
 import Yamlet qualified as Yaml
 
@@ -41,24 +42,10 @@ defaultConfigByteString = $(embedFileRelative "data/default.yaml")
 
 {- |
 Internal helper.
-The default configuration as a `String`.
--}
-defaultConfigString :: String
-defaultConfigString = fromByteString defaultConfigByteString
-
-{- |
-Internal helper.
 The default configuration as a `ByteString`.
 -}
 defaultConfigJSONSchemaByteString :: ByteString
 defaultConfigJSONSchemaByteString = $(embedFileRelative "data/config.schema.json")
-
-{- |
-Internal helper.
-The default configuration as a `String`.
--}
-defaultConfigJSONSchemaString :: String
-defaultConfigJSONSchemaString = fromByteString defaultConfigJSONSchemaByteString
 
 {- |
 __Warning:__ Compile-time only.
@@ -72,10 +59,3 @@ decodeDefaultConfigOrThrow byteString =
  where
   prettyErrorMessage :: NonEmpty Yaml.Error -> String
   prettyErrorMessage = unlines . fmap (Yaml.prettyError defaultConfigFilePath) . NonEmpty.toList
-
-{- |
-Internal helper.
-Decode a `ByteString` to a `String`.
--}
-fromByteString :: ByteString -> String
-fromByteString = T.unpack . TE.decodeUtf8Lenient
