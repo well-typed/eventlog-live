@@ -27,16 +27,22 @@ import Data.List qualified as L
 import Data.List.NonEmpty qualified as NE
 import Data.Machine (Is, ProcessT, await, fitM, prepended, preplan, (~>))
 import Data.Machine.Plan (PlanT)
-import Data.Maybe (isNothing)
+import Data.Maybe (catMaybes, fromMaybe, isNothing)
+import Data.Proxy (Proxy (..))
+import Data.Semigroup (Semigroup (..))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word64)
+import GHC.Eventlog.Live.Config (Config, getEventlogFlushIntervalLeniency)
+import GHC.Eventlog.Live.Config qualified as C
 import GHC.Eventlog.Live.Logger (Logger, logDebug, logWarn)
 import GHC.Eventlog.Live.Options.RtsOpts (RtsOpts (..), parseRtsOpts)
 import GHC.Eventlog.Live.Types.Attribute ((~=))
 import GHC.Eventlog.Live.Types.HeapProfBreakdown (HeapProfBreakdown)
+import GHC.Eventlog.Live.Types.Metrics (KnownMetric, forEachKnownMetric, isMetricInternal)
 import GHC.Eventlog.Live.Types.Resource (Resource (..))
-import GHC.Eventlog.Live.Types.Time (TimeUnixNano)
+import GHC.Eventlog.Live.Types.Time (TimeUnixNano, toMicro)
+import GHC.Eventlog.Live.Util.GCD (GCD (..))
 import GHC.Exts (inline)
 import GHC.IsList (IsList (..))
 import GHC.RTS.Events (Event (..), EventInfo, PID)
@@ -56,17 +62,21 @@ runWithMetaDataM ::
   (Monad m) =>
   -- | The logger.
   Logger m ->
+  -- | The configuration.
+  Config ->
   -- | The function to get an `Event` from an input.
   (i -> Maybe Event) ->
-  -- | The callback to run when the metadata is completed.
+  {- | The callback to run when the metadata is completed.
+  This callback /may/ modify the metadata.
+  -}
   (MetaData -> m ()) ->
   -- | The continuation of this process.
   ProcessT (WithMetaDataT m) i o ->
   ProcessT m i o
-runWithMetaDataM logger getEvent callback process =
+runWithMetaDataM logger config getEvent callback process =
   preplan $
     -- Gather metadata from the input events.
-    getMetaData logger getEvent >>= \(metadata, buffer) -> do
+    getMetaData logger config getEvent >>= \(metadata, buffer) -> do
       -- Report that metadata collection has completed.
       lift . logDebug logger $
         "Collected program metadata " <> T.show metadata <> "; buffered " <> T.show (length buffer) <> " non-init events."
@@ -108,6 +118,12 @@ data MetaData = MetaData
   -- ^ The inferred program resource.
   , inferredRtsOpts :: RtsOpts
   -- ^ The inferred RTS options.
+  , inferredTickIntervalMicro :: Int
+  -- ^ The inferred tick interval in microseconds.
+  , inferredEventlogSortingIntervalMicro :: Int
+  -- ^ The inferred eventlog /sorting/ interval in microseconds.
+  , inferredEventlogSortingIntervalX :: Int
+  -- ^ The inferred eventlog /sorting/ interval in ticks.
   }
   deriving (Show)
 
@@ -118,9 +134,11 @@ getMetaData ::
   forall m i x.
   (Monad m) =>
   Logger m ->
+  -- | The configuration.
+  Config ->
   (i -> Maybe Event) ->
   PlanT (Is i) x m (MetaData, [i])
-getMetaData logger getEvent = start mempty []
+getMetaData logger config getEvent = start mempty []
  where
   start :: PartialMetaData -> [i] -> PlanT (Is i) x m (MetaData, [i])
   start partial bufferRev =
@@ -146,8 +164,8 @@ getMetaData logger getEvent = start mempty []
                 -- ...buffer the event and continue.
                 start partial (i : bufferRev)
           | -- ...but the input is not an init event...
-            otherwise -> case toMetaData partial of
-              -- ...and the metadata is complete...
+            otherwise -> case toMetaData config partial of
+              -- ...and the metadata iconfig s complete...
               Just metadata ->
                 -- ...return the metadata and the buffer.
                 pure (metadata, reverse bufferRev)
@@ -342,8 +360,12 @@ instance Monoid PartialMetaData where
 {- |
 Convert `PartialMetaData` to `MetaData`.
 -}
-toMetaData :: PartialMetaData -> Maybe MetaData
-toMetaData PartialMetaData{..} = do
+toMetaData ::
+  -- | The configuration.
+  Config ->
+  PartialMetaData ->
+  Maybe MetaData
+toMetaData config PartialMetaData{..} = do
   startTimeUnixNano <- maybeStartTimeUnixNano
   processId <- maybeProcessId
   let parentProcessId = maybeParentProcessId
@@ -352,11 +374,21 @@ toMetaData PartialMetaData{..} = do
   rtsIdentifier <- maybeRtsIdentifier
   let heapInfo = maybeHeapInfo
   let heapProfInfo = maybeHeapProfInfo
+  let inferredRtsOpts = parseRtsOpts programArgs
+  -- NOTE: This picks a default value if the @--eventlog-flush-interval@ option
+  --       was not passed to the GHC RTS. This should emit a warning.
+  let inferredEventlogFlushIntervalS =
+        fromMaybe 1 inferredRtsOpts.eventlogFlushIntervalS
+  let inferredEventlogSortingIntervalMicro =
+        inferEventlogSortingIntervalMicro config inferredEventlogFlushIntervalS
+  let inferredTickIntervalMicro =
+        inferTickIntervalMicro config inferredEventlogSortingIntervalMicro
+  let inferredEventlogSortingIntervalX =
+        inferEventlogSortingIntervalX inferredEventlogSortingIntervalMicro inferredTickIntervalMicro
   let baseMetaData =
         MetaData
           { inferredHeapProfBreakdown = undefined
           , inferredResource = undefined
-          , inferredRtsOpts = parseRtsOpts programArgs
           , ..
           }
   pure
@@ -393,6 +425,53 @@ inferResource MetaData{..} =
     (path, _args) <- L.uncons programArgs
     parts <- NE.nonEmpty . splitPath . T.unpack $ path
     pure $ NE.last parts
+
+{- |
+Infer the tick interval in microseconds.
+-}
+inferTickIntervalMicro ::
+  -- | The configuration.
+  Config ->
+  -- | The eventlog /sorting/ interval in microseconds.
+  Int ->
+  Int
+inferTickIntervalMicro config eventlogSortingIntervalMicro =
+  (.getGCD) $ sconcat (GCD <$> eventlogSortingIntervalMicro NE.:| aggregationIntervalsMicro)
+ where
+  -- The aggregation intervals in microseconds for each eventlog metric. It's
+  -- important to ignore internal metrics, which are aggregated independently
+  -- from the eventlog ticks.
+  aggregationIntervalsMicro :: [Int]
+  aggregationIntervalsMicro = catMaybes (forEachKnownMetric getAggregationIntervalMicro)
+   where
+    getAggregationIntervalMicro :: forall metric. (KnownMetric metric) => Proxy metric -> Maybe Int
+    getAggregationIntervalMicro (metric :: Proxy metric)
+      | isMetricInternal metric = Nothing
+      | otherwise = C.toAggregationMicro =<< C.getAggregationStrategy (Proxy @"metrics") metric config
+
+{- |
+Infer the eventlog /sorting/ interval in microseconds.
+-}
+inferEventlogSortingIntervalMicro ::
+  -- | The configuration.
+  Config ->
+  -- | The @--eventlog-flush-interval@ in seconds.
+  Double ->
+  Int
+inferEventlogSortingIntervalMicro config eventlogFlushIntervalS =
+  round (toMicro (eventlogFlushIntervalS * getEventlogFlushIntervalLeniency config))
+
+{- |
+Infer the eventlog /sorting/ interval in ticks.
+-}
+inferEventlogSortingIntervalX ::
+  -- | The eventlog /sorting/ interval in microseconds.
+  Int ->
+  -- | The tick interval in microseconds.
+  Int ->
+  Int
+inferEventlogSortingIntervalX eventlogSortingIntervalMicro tickIntervalMicro =
+  eventlogSortingIntervalMicro `div` tickIntervalMicro
 
 {- |
 Emit a warning that states that a non-init event was received before the
