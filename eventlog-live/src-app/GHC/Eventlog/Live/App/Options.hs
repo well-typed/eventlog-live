@@ -100,8 +100,6 @@ data Options = Options
   { eventlogSourceOptions :: EventlogSourceOptions
   , eventlogSocketTimeoutS :: Double
   , eventlogSocketTimeoutExponent :: Double
-  , eventlogFlushIntervalS :: Double
-  , eventlogFlushIntervalLeniency :: Double
   , maybeEventlogLogFile :: Maybe FilePath
   , maybeHeapProfBreakdown :: Maybe HeapProfBreakdown
   , maybeIpeDBPath :: Maybe FilePath
@@ -118,8 +116,6 @@ optionsParser =
     <$> eventlogSourceOptionsParser
     <*> eventlogSocketTimeoutSParser
     <*> eventlogSocketTimeoutExponentParser
-    <*> eventlogFlushIntervalSParser
-    <*> eventlogFlushIntervalLeniencyParser
     <*> O.optional eventlogLogFileParser
     <*> O.optional heapProfBreakdownParser
     <*> O.optional ipeDBPathParser
